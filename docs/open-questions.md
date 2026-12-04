@@ -5,13 +5,23 @@ Settled decisions live in the design docs and `.scratch/design/ledger.md`. These
 | # | Question | Affects | How it will be settled | When | Blocker? |
 |---|---|---|---|---|---|
 | 1 | Are "Light" (10 steps) and "Quality" (30 steps) audibly different on the owner's own voice and clips, and are the names/defaults right? | Slice 2, `presets.py` | Owner listens to both presets on 3 of their own lines with 2 target voices | End of slice 2 | No |
-| 2 | Is idle passthrough ≤ 50 ms and is the press-edge leak window acceptable on the real cable? | Slice 1, acceptance 1 and 3 | hw tests + spike R7 after the owner installs VB-Cable | Slice 1 (owner present for the admin prompt) | Blocks tier-B skeleton only |
 | 3 | Does the installer fit in one exe (< 4.0e9 bytes)? | Slice 5 | Real ISCC build (R5); fallback options for the owner: fp16-only weights, or Setup.exe + one .bin | Slice 5 | No (fallback exists) |
-| 4 | VB-Cable silent-install flags, reboot need, detection | Slice 1 / 5 | Spike R6 on the owner's PC | Slice 1 | No |
-| 5 | Does Windows' default output get followed without extra code? | Slice 1, W8 | Spike R9; else add comtypes watcher (pre-approved conditional dependency) | Slice 1 | No |
+| 4 | VB-Cable silent-install flags and reboot need (detection is done and works without a reboot) | Slice 5 | Reinstall spike with the owner (admin) | Slice 5 | No |
+| 5 | Does Windows' default output get followed without extra code? (spike R9 not run: it changes Windows defaults) | Slice 1, W8 | Owner switches the default output while the app runs; else add comtypes watcher (pre-approved conditional dependency) | Slice 1 / 5 | No |
 
 ## Settled since the design
 
 | # | Question | Answer | Who / when |
 |---|---|---|---|
 | 6 | Ship models as fp16 or fp32 safetensors? | **fp16 (half precision)** for all model weights and inference (0.63 GB; spike S4: not bit-exact, spectrum ~30x closer to the original than seed-to-seed variation). `Policy.model_dtype = "float16"`. | owner, 2026-12-04 |
+| 2 | Passthrough latency (85-105 ms end to end vs the old 50 ms target) | **Accepted (D38):** ~100 ms is the WASAPI shared + VB-Cable floor; acceptance 1 reworded to "added by our code ≤ 10 ms"; may be improved later. | owner, 2026-12-04 |
+| — | Tests and real devices | **D39:** tests use fake devices only (`NullBackend`, `--fake-audio`), except `tests/hw`; enforced by `tests/structure/test_no_real_devices.py`. | owner, 2026-12-04 |
+| — | uv config location | `pyproject.toml [tool.uv]` + `scripts/env.*` (all inside the repo; uv 0.11 can't use `uv.toml` here). Anything uv itself writes outside the repo is tracked in dev-cleanup.md. | owner, 2026-12-04 |
+| — | Build backend | `uv-build` approved (build-time only). | owner, 2026-12-04 |
+| — | transformers' 44 advisories | Accepted for now; slice 2 vendors the Whisper encoder and drops transformers + ~5 deps. | owner, 2026-12-04 |
+| — | `identity` fallback until slice 2 | Fine, no warning in the app. | owner, 2026-12-04 |
+| — | Headphones device | **Reversed (D40):** a device dropdown in the window, first option "System default" (follows the Windows default output). Slice 3; settings schema v1→v2 (`headphones` name + host_api, or null), SCHEMA001 migration. | owner, 2026-12-04 |
+| — | Offline strictness | App fully offline; the whole `urllib` package stays banned (NET001). | owner, 2026-12-04 |
+| — | PortAudio names (`default_input`, `list_devices`) | Exempt from NAME002. | owner, 2026-12-04 |
+| — | Line endings / check run time | `.gitattributes` forces LF; full check (~47 s) kept as is. | owner, 2026-12-04 |
+| 7 | VB-Cable licence forbids bundling it in our installer | (b): don't bundle; the installer downloads + verifies the official pack when missing; the uninstaller removes VB-Cable if we installed it (no automatic reboot). ADR 0005 amended. | owner, 2026-12-04 |

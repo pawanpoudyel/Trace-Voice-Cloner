@@ -4,7 +4,9 @@ Startup order: runtime env first (before anything can import torch/transformers)
 (dev) -> single instance -> logging -> sweep leftovers -> build (loads settings) -> run.
 Engine choice: `--engine` wins; otherwise `settings.engine`. While `seed_vc` is not registered (slice 2),
 tier A falls back to `identity` with a notice; an explicit `--engine seed_vc` refuses with a message.
-Hidden dev flag `--data-root DIR` puts data, logs and the single-instance name under DIR (used by tests).
+Hidden dev flag `--fake-audio` uses the silent NullBackend (no real device is opened; the read-only Raw Input
+hotkey listener is kept). Hidden dev flag `--data-root DIR` puts data, logs and the single-instance
+name under DIR (used by tests).
 """
 
 from __future__ import annotations
@@ -19,8 +21,9 @@ from pathlib import Path
 
 from trace_vc.app import single_instance, wiring
 from trace_vc.app.threads import ThreadSet
-from trace_vc.audio.backend import SoundDeviceBackend
+from trace_vc.audio.backend import SoundDeviceBackend, StreamBackend
 from trace_vc.audio.devices import cable_present, list_real_mic_candidates
+from trace_vc.audio.null_backend import NullBackend
 from trace_vc.core.chord import Edge  # noqa: F401
 from trace_vc.diag import doctor, log, offline
 from trace_vc.hotkey.rawinput import HotkeyListener
@@ -53,6 +56,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--save", action="store_true", help="with --doctor: also write logs/doctor.txt")
     p.add_argument("--reset-settings", action="store_true", help="move settings.json aside, then start")
     p.add_argument("--headless-smoke", type=float, metavar="SECONDS", help=argparse.SUPPRESS)
+    p.add_argument("--fake-audio", action="store_true", help=argparse.SUPPRESS)  # silent NullBackend (tests)
     p.add_argument("--data-root", type=Path, help=argparse.SUPPRESS)
     return p
 
@@ -192,7 +196,11 @@ def main(argv: Sequence[str]) -> int:
 
 
 def _launch(args: argparse.Namespace, root: Path | None) -> int:
-    backend = SoundDeviceBackend()
+    backend: StreamBackend = (
+        NullBackend()
+        if args.fake_audio
+        else SoundDeviceBackend(thread_setup=single_instance.init_com_on_this_thread)
+    )
     smoke: float | None = args.headless_smoke
     headless: list[HeadlessUi] = []
     ui_factory: wiring.UiFactory

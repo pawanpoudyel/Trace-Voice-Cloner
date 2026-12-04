@@ -41,3 +41,11 @@ def acquire(name: str = MUTEX_NAME) -> InstanceLock | None:
         kernel32.CloseHandle(handle)
         return None
     return InstanceLock(int(handle))
+
+
+def init_com_on_this_thread() -> None:
+    """Initialise COM (multithreaded) on the calling thread; audio streams fail to start without it."""
+    ole32 = ctypes.WinDLL("ole32")
+    ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, w.DWORD]
+    ole32.CoInitializeEx.restype = ctypes.c_long
+    ole32.CoInitializeEx(None, 0)  # COINIT_MULTITHREADED; S_FALSE (already initialised) is fine

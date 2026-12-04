@@ -64,7 +64,7 @@ Vetting method: PyPI JSON plus an osv.dev query per exact version (2026-12-04). 
 | transformers | 4.46.3 | Apache 2.0 License | The Hugging Face team (past and future) | 2024-11-18 | 44 entries, accepted (note A) | Whisper-small encoder used by Seed-VC, local files only | runtime | named in design |
 | typing-extensions | 4.16.0 | PSF-2.0 | Guido van Rossum | 2026-07-02 | none | pulled by huggingface-hub, mypy, torch | runtime | transitive of huggingface-hub, mypy, torch |
 | urllib3 | 2.8.0 | MIT | Andrey Petrov <andrey.petrov@shazow.net> | 2026-09-15 | none | pulled by requests | runtime | transitive of requests |
-| uv-build | 0.11.19 | MIT OR Apache-2.0 | Astral Software Inc. <hey@astral.sh> | 2026-06-03 | none | Build backend in `[build-system]` (build-time only, not installed in the venv) | build | QUESTION: not named in design |
+| uv-build | 0.11.19 | MIT OR Apache-2.0 | Astral Software Inc. <hey@astral.sh> | 2026-06-03 | none | Build backend in `[build-system]` (build-time only, not installed in the venv) | build | approved by owner 2026-12-04 |
 
 
 ## Accepted advisories and notes

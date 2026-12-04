@@ -91,7 +91,7 @@ def hw_skips(junit: Path) -> list[str]:
     skipped: list[str] = []
     for case in ET.parse(junit).getroot().iter("testcase"):
         skip = case.find("skipped")
-        if skip is not None:
+        if skip is not None and skip.get("type") != "pytest.xfail":  # an xfail ran and recorded a value
             skipped.append(
                 f"{case.get('classname')}::{case.get('name')}: {skip.get('message') or '(no reason)'}"
             )

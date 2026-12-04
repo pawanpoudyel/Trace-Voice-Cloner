@@ -130,7 +130,7 @@ class AudioEngine:
         try:
             self._streams[role] = self._backend.open_stream(role, endpoint, callback)
         except Exception as exc:
-            self._messages.append(f"{role.value} failed to open: {type(exc).__name__}")
+            self._messages.append(f"{role.value} failed to open: {type(exc).__name__} {str(exc)[:120]}")
 
     def _open_virtual_mic(self, gate: VirtualMicGate) -> None:
         """The only place the virtual-mic stream callback is bound; hard-wired to `gate.render` (LEAK001)."""
@@ -143,7 +143,7 @@ class AudioEngine:
                 DeviceRole.VIRTUAL_MIC, endpoint, gate.render
             )
         except Exception as exc:
-            self._messages.append(f"virtual_mic failed to open: {type(exc).__name__}")
+            self._messages.append(f"virtual_mic failed to open: {type(exc).__name__} {str(exc)[:120]}")
 
     # -- gate (controller only)
     def note_press_generation(self, generation: int) -> None:

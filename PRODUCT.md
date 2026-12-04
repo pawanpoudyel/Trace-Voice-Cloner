@@ -25,14 +25,14 @@ Live conversion while the key is held (a later version, if it works well); train
 
 ## The window (bare minimum)
 
-Real-mic dropdown · Voice dropdown with **Add…** and **Remove** · **Set hotkey** · **Light / Quality** · **Mic** slider · **Headphones** slider · **Sounds** checkbox · **Open data folder** · status line (Loading… / Ready / Recording / Converting / Playing / errors).
+Real-mic dropdown · Voice dropdown with **Add…** and **Remove** · **Set hotkey** · **Light / Quality** · **Mic** slider · **Headphones** device dropdown (first option "System default", which follows the Windows default output) · **Headphones** slider · **Sounds** checkbox · **Open data folder** · status line (Loading… / Ready / Recording / Converting / Playing / errors).
 
 ## Workflows
 
 ### W1 — Install and first run
 - **Actor and trigger:** the owner runs `TraceVoiceCloner-Setup-<version>.exe`.
 - **Steps:**
-  1. If VB-Cable is missing, a wizard page explains it before the single admin prompt.
+  1. If VB-Cable is missing, a wizard page explains it; the installer downloads VB-Audio's official pack (needs internet once), verifies it, and runs VB-Audio's setup behind the single admin prompt.
   2. The installer copies the app to the install folder.
   3. Launch: status shows "Loading… (Ns)", then "Ready".
   4. Pick the real mic, add a voice clip, set the hotkey.
@@ -89,16 +89,16 @@ Real-mic dropdown · Voice dropdown with **Add…** and **Remove** · **Set hotk
 
 ### W8 — Devices change
 - The real mic is unplugged → status shows it, the virtual mic is silent, and it reconnects automatically when the mic returns.
-- The Windows default output changes → the next playback goes to the new default. Device re-opens are deferred while a take is converting or playing.
+- The Windows default output changes → with "System default" selected, the next playback goes to the new default. A named headphones device that disappears falls back to "System default" with a notice. Device re-opens are deferred while a take is converting or playing.
 
 ### W9 — Quit, upgrade, uninstall
 - **Close the window** → pending settings are saved, audio stops, GPU memory is freed, the process ends.
 - **Install a newer version over the old one** → the app must be closed (the installer asks). `data\` is untouched.
-- **Uninstall** → removes the install folder. One checkbox, **"Keep my voices and settings"**, is unticked by default; ticked, it keeps `data\`. A second checkbox, **"Also remove VB-Cable"**, is shown only if this app installed it, and is unticked.
+- **Uninstall** → removes the install folder. One checkbox, **"Keep my voices and settings"**, is unticked by default; ticked, it keeps `data\`. If this app installed VB-Cable, the uninstaller also removes it (one admin prompt; a later reboot finishes it; the uninstaller never reboots by itself). A VB-Cable that was there before is left alone.
 
 ## Acceptance examples
 
-1. Given the app is idle with the real mic selected, when the owner speaks, then Discord on CABLE Output hears them with ≤ 50 ms added delay *(target; unverified until VB-Cable is installed)*.
+1. Given the app is idle with the real mic selected, when the owner speaks, then Discord on CABLE Output hears them, and the delay added by our code (gate + ring) is ≤ 10 ms over the bare WASAPI to VB-Cable route. End to end is about 100 ms (WASAPI shared mode + VB-Cable) and is accepted for now; it may be improved later.
 2. Given F9 is bound and a fullscreen game has focus, when F9 is held for 10 s and released, then the virtual mic carries silence (or a previous clip) during the hold, and the cloned clip starts ≤ 1.5 s (Light) or ≤ 3 s (Quality) after release.
 3. Given a 1 kHz tone into the real mic, when the hotkey is pressed, then from (press time + the measured output latency) until passthrough reopens, the virtual mic contains no energy from that tone.
 4. Given the hotkey is held for 35 s, then ticking starts at 25 s and speeds up, recording stops at 30 s, the 30 s clip plays without waiting for release, the virtual mic is silent after the clip while the key is still held, and passthrough returns only after release.

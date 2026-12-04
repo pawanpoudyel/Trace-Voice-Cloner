@@ -6,7 +6,7 @@ Hold a hotkey, say a line, release. About 1.5 s later your friends hear the same
 
 ## Status
 
-Slice 0 (skeleton, tier A). The window, passthrough, hotkey, gate, recording, settings and diagnostics work with a stand-in `identity` engine: the "converted" clip is your own take. **Real voice conversion (Seed-VC) arrives in slice 2.** Until then, if `settings.json` says `engine = seed_vc`, the app falls back to `identity`, so you would transmit your own voice. The installer, voice add UI and hotkey capture dialog come in later slices. The default hotkey is F9.
+Slice 0 (skeleton, tier A). The window, passthrough, hotkey, gate, recording, settings and diagnostics work with a stand-in `identity` engine: the "converted" clip is your own take. **Real voice conversion (Seed-VC) arrives in slice 2.** Until then the app uses `identity` (what you say is sent unchanged, in your own voice). The installer, voice add UI and hotkey capture dialog come in later slices. The default hotkey is F9.
 
 ## Requirements
 

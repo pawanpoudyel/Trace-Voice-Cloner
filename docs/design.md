@@ -29,7 +29,7 @@ Versions marked ✅ are proven by a spike on the owner's PC. Every dependency is
 | PyTorch + torchaudio | **2.11.0+cu128** ✅ (index `download.pytorch.org/whl/cu128`) | GPU inference; kaldi fbank for CAMPPlus | Proven on RTX 5060 (sm_120 in the arch list, 15.4 TFLOPS fp16). torch 2.15 ships only cu132; adopt it only via the torch-bump procedure | 2.15.0+cu132 (unproven), ONNX/TensorRT (later optimisation) |
 | Seed-VC, vendored inference subset | commit `51383efd921027683c89e5348211d93ff12ac2a8` ✅, GPL-3.0 code and weights | Voice conversion | Best zero-shot evidence; `diffusion_steps` is the quality knob; measured on the target ([ADR 0002](decisions/0002-seed-vc-vendored-gpl.md)) | MeanVC2 (Apache-2.0, 16 kHz, unproven on Windows): the documented swap-in |
 | DAC `nn/quantize.py`, `nn/layers.py` | copied from `descriptinc/descript-audio-codec` (MIT) ✅ | `VectorQuantize`, `WNConv1d` used by Seed-VC | Two files instead of a package pulling ~20 dependencies, including protobuf < 3.20 | `descript-audio-codec` package |
-| transformers (+ tokenizers, huggingface-hub, safetensors) | **4.46.3** ✅ | Whisper-small encoder used by Seed-VC; loaded from local files only | Seed-VC was written against 4.x; proven | 5.x (untested with the vendored code) |
+| transformers (+ tokenizers, huggingface-hub, safetensors) | **4.46.3** ✅ — **to be removed in slice 2** (owner, 2026-12-04): vendor the Whisper encoder + log-mel extractor (Apache-2.0) and drop transformers, tokenizers, huggingface-hub, regex, requests, jinja2 | Whisper-small encoder used by Seed-VC; loaded from local files only | Seed-VC was written against 4.x; proven | 5.x (untested with the vendored code) |
 | numpy | **1.26.4** ✅ | Audio buffers | Proven with the vendored code | 2.x (untested with the vendored code) |
 | einops 0.8.0, munch 4.0.0, pyyaml | ✅ | Seed-VC's own imports | Required by the vendored code | — |
 | python-sounddevice | **0.5.6** ✅ (bundles PortAudio 19.7) | The three streams: real mic, virtual mic, headphones (WASAPI shared) | Sees the owner's devices at 48 kHz | soundcard, PyAudioWPatch |
@@ -81,7 +81,7 @@ uv run --frozen python scripts/check.py --verify   # verify: check + gpu + hw te
 3. `uv export --frozen --no-dev --format requirements-txt`, then `uv pip install --python build/stage/runtime/python.exe --require-hashes --no-deps -r …`, then install the app wheel the same way.
 4. Prune the stage. Rules live in `packaging/prune.toml`, each with a reason: tests, `__pycache__`, `torch/include`, `*.lib`.
 5. Convert the weights into `build/stage/models/`. Each source file is sha256-checked, loaded with `torch.load(weights_only=True)`, and saved as `.safetensors` (Whisper: encoder only, fp16 where equivalent). Write `models/manifest.toml` with the final hashes.
-6. Copy the VB-Cable pack into `build/stage/redist/vbcable/` and check its sha256.
+6. VB-Cable is **not** bundled (its licence forbids integrating the pack into another installer without the author's agreement; owner chose option (b), 2026-12-04). The build only records the pinned pack URL, sha256 and expected signer in `assets.lock.toml`.
 7. **Stage smoke test:** `runtime\python.exe -I -m trace_vc --doctor --strict --convert-fixture`, run with the socket guard on. It converts `tests/fixtures/audio/hello_5s.wav` with the real engine. Pass: the output is non-silent, within budget, and no network was touched.
 8. `ISCC packaging/installer.iss` (LZMA2, solid, `SetupArchitecture=x64`).
 9. **Size gate SIZE001:** fail if `Setup.exe` exceeds 4,000,000,000 bytes. Print the installer's sha256 (the build is unsigned).
@@ -91,7 +91,7 @@ uv run --frozen python scripts/check.py --verify   # verify: check + gpu + hw te
 %LOCALAPPDATA%\Programs\Trace Voice Cloner\
 ├─ runtime\                 python + site-packages (incl. trace_vc)
 ├─ models\                  *.safetensors + manifest.toml
-├─ redist\vbcable\          VB-Cable pack (for repair/removal)
+├─ redist\vbcable\          official VB-Cable pack, downloaded + verified at install time, kept as-is for removal
 ├─ install-state.json       {version, vbcable_installed_by_us}
 ├─ cache\                   HF/torch/CUDA caches (sibling of data\, so backups stay small; removed on uninstall)
 ├─ install-complete.marker  written last by the installer
@@ -109,12 +109,12 @@ uv run --frozen python scripts/check.py --verify   # verify: check + gpu + hw te
 - **VB-Cable step:**
   1. Detection uses the same Python code the app uses (`python -I -m trace_vc.tools.has_cable`; exit 0 means present).
   2. If missing, a wizard page explains the step.
-  3. The pack is extracted to Inno's `{tmp}`, its sha256 and Authenticode signature (VB-Audio) are verified, and it runs via `ShellExec('runas', … '-i -h')`. The silent flags are confirmed by spike R6.
+  3. The installer downloads the official pack from VB-Audio (the only network use: at install time, only when VB-Cable is missing), checks the pinned sha256 and the Authenticode signer (BUREL VINCENT), keeps it unmodified in `{app}\redist\vbcable\`, and runs VB-Audio's own setup via `ShellExec('runas', …)` (silent flags: spike R6; otherwise the owner clicks Install Driver). The same logic is proven in dev by `scripts/install_vbcable.ps1`. No internet → the step is skipped with "connect and rerun the installer to add VB-Cable".
   4. The step is **non-fatal**: the exit code is recorded in `install-state.json`; on failure or a declined prompt, the final page says "rerun the installer to repair".
 - **Upgrade:** a fixed `AppId`. `[InstallDelete]` removes `{app}\runtime` and `{app}\models` only. Check INSTALL001 proves no Install/Uninstall rule can match `{app}\data`.
-- **Uninstall:** a custom page with two checkboxes.
+- **Uninstall:** a custom page with one checkbox.
   - "Keep my voices and settings" is unticked by default. Unticked, the whole folder is deleted; ticked, `data\` stays.
-  - "Also remove VB-Cable" is shown only if `vbcable_installed_by_us`, and is unticked. It elevates only for that step and re-verifies the signature before running.
+  - **VB-Cable is removed automatically when this app installed it** (`vbcable_installed_by_us`; owner, 2026-12-04): the uninstaller re-verifies the kept pack's signature, runs its setup elevated to Remove Driver (one UAC prompt), and tells the owner a reboot finishes removal (it never reboots by itself). A VB-Cable that was present before our install is left alone. A declined prompt → the final page gives the manual removal steps.
 - **Offline:** `app.main` sets `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` before any import and installs the socket guard.
 
 ---
@@ -348,7 +348,7 @@ gitignored: .venv/ .cache/ (uv, python, hf, torch, cuda, mypy, hypothesis) .mode
 | system | `app.wiring.build(fakes)` with a headless UI | Acceptance 2 (fake timing), 4, 5, 6, 7, 14, 15, 16; busy press; queue; deferred re-open; voice remove (cancel, active, during playback); subprocess exit test (acceptance 11) |
 | contract | `VoiceConverter` | Every registered engine: finite, non-empty, declared rate, duration ±10 %, `load_count == 1`, unload before load on switch |
 | gpu (`-m gpu`) | real Seed-VC | Per-preset budgets; VRAM ≤ 2 GiB; **end to end**: KeyUp → first non-silent gate sample ≤ budget; offline convert under the guard; a forced OOM followed by a successful take; VRAM freed after exit |
-| hw (`-m hw`) | real VB-Cable | WavMic → gate → CABLE Input → captured from CABLE Output: passthrough latency (acceptance 1); **press-edge leak window** measured from press + output latency (acceptance 3); killed mid-hold → silence (12); single instance. Skips with the reason "VB-Cable not installed" |
+| hw (`-m hw`, **built and green on the owner PC, slice 1**) | real VB-Cable | WavMic → gate → CABLE Input → captured from CABLE Output: passthrough: our added latency ≤ 10 ms over the bare route, end-to-end recorded (acceptance 1); **press-edge leak window** measured from press + output latency (acceptance 3); killed mid-hold → silence (12); single instance. Skips with the reason "VB-Cable not installed" |
 | installer (`-m installer`, owner PC) | real setup exe, silent to a temp `/DIR` | Fresh install; upgrade keeps 3 voices (9); uninstall with and without Keep (13); VB-Cable already present |
 | structure | the source tree | Every check in §9 plus rule tests |
 
@@ -364,7 +364,7 @@ gitignored: .venv/ .cache/ (uv, python, hf, torch, cuda, mypy, hypothesis) .mode
   - Holding the hotkey closes the gate and records; release → `identity` engine → playback on both outputs.
   - Settings persist.
   - All fakes-based tests pass, and the app launches from the PBS runtime with the documented command.
-- **Tier B (after the owner installs VB-Cable):** the hw tests pass on the real cable.
+- **Tier B (after the owner installs VB-Cable):** the hw tests pass on the real cable. **Status 2026-12-04: green** (acceptance 1 is an xfail with the measured 85-105 ms, see 11.2).
 
 ---
 
@@ -406,7 +406,7 @@ Each check prints `ID file:line message → docs/RULES.md#ID`.
 | 0 | Repo skeleton (`/design-to-repo`): toolchain with in-repo caches, AGENTS.md, every guardrail proven to bite, walking skeleton tier A | — | `check` green; each guardrail has an observed failure; skeleton launches |
 | 1 | VB-Cable on the owner's PC (owner present, UAC) + hw tests + spikes R6, R7, R9 | 0 | Tier B green; passthrough latency and press-edge window measured; numbers recorded |
 | 2 | Seed-VC engine: vendor the subset, safetensors loader, presets, gpu tests | 0 | `-m gpu` green; budgets met end to end; the owner listens to Light vs Quality on their own clips and confirms the names and defaults |
-| 3 | Voice library + decode child process + settings UI + hotkey capture + Open data folder + sounds/warning cues | 0 | Acceptance 6, 8, 10, 14–17 green |
+| 3 | Voice library + decode child process + settings UI + hotkey capture + Open data folder + sounds/warning cues | 0 | Acceptance 6, 8, 10, 14–17 green; **headphones device dropdown (D40)**: first option "System default" (follows the Windows default output), settings schema v1→v2 with `headphones` (name + host_api, or null = system default), SCHEMA001 migration + fixture |
 | 4 | Queue + cap auto-play + watchdog, completed against the real engine | 2 | Acceptance 2, 4, 5 green on gpu + hw |
 | 5 | Packaging: build.py, installer.iss, uninstall page, stage smoke, size gate | 2, 3 | Installer tests green; Setup.exe < 4.0e9 B; R4 offline proven |
 
@@ -436,12 +436,12 @@ Source: `.scratch/spikes/py312/RESULT.md` (includes the package vetting table an
 - **S6 Raw Input under GPU load** ✅: 200/200 events during 14 conversions; p50 0.26 ms, p99 0.47 ms, max 1.51 ms.
 - **Footprint lesson:** run `uv python install` with `--no-registry`; set `HF_HOME` before any transformers import.
 
-### 11.2 Not yet run (need VB-Cable or packaging; slice 1 / 5)
+### 11.2 Not yet run (need packaging, the owner, or a reboot; slice 1 / 5)
 - R5 installer size (real ISCC)
-- R6 VB-Cable silent install and detection
-- R7 passthrough latency, drift and the press-edge leak window
-- R9 default-output following
+- R6 VB-Cable silent install flags and reboot need: detection is done (`has_cable`, `cable_present` agree with Windows); the flags need a reinstall with admin, slice 5 with the owner
+- R7 **done (2026-12-04, `.scratch/spikes/r7_hw/RESULT.md`)**: end-to-end passthrough 85-105 ms (almost all WASAPI shared mode + VB-Cable; our tap/ring/gate add under one block), press-edge leak window up to ~16 ms after press + output latency (one block + callback phase), killed mid-hold silent, drift 0 trims in 75 s on the owner's FDUCE mic
+- R9 default-output following: **not run**, needs the owner (it changes Windows defaults)
 - R10 Tk + pythonw + DPI from the PBS runtime
 - Raw Input when an **elevated** window is in front (expected to be blocked; the README covers it)
 
-The ≤ 50 ms passthrough figure and the < 4 GB installer figure are **targets until these run**.
+The < 4 GB installer figure is a **target until R5 runs**. Passthrough: end to end is 85-105 ms on the owner's rig (WASAPI shared + VB-Cable floor); the owner accepted ~100 ms (D38) and acceptance 1 now bounds only what our code adds (≤ 10 ms).

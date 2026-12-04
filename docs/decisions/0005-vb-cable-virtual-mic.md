@@ -6,3 +6,5 @@ Windows cannot add a microphone without a kernel audio driver, and a self-built 
 
 **Considered:** Steam Streaming Microphone/Speakers (present, but WDM-KS only and no loopback — spike), VirtualDrivers' Virtual Audio Driver (test-signing required), SysVAD (needs our own signing), Voicemeeter (heavier mixer the owner did not ask for).
 **Consequences:** a driver cannot live in a folder; during development it is installed once on the owner's PC (no restore point, owner's choice) and its removal steps are in `docs/dev-cleanup.md`. Redistribution is for the owner's personal use only.
+
+**Amended 2026-12-04 (owner):** VB-Cable's licence forbids integrating its package into another installer without the author's agreement, so the installer does not bundle it. When VB-Cable is missing, the installer downloads the official pack, verifies sha256 + signer, keeps it unmodified in `{app}\redist\vbcable\` and runs VB-Audio's own setup. The uninstaller removes VB-Cable automatically if this app installed it (it never reboots by itself); a pre-existing VB-Cable is left alone.

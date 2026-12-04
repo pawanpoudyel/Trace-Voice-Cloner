@@ -26,7 +26,7 @@ Every shell sources the env script first, from the repo root. Otherwise uv build
 | diagnostics | `uv run --frozen python -m trace_vc --doctor [--strict] [--save]` |
 | other | `--reset-settings`; `python -m trace_vc.tools.has_cable`; dev flag `--data-root DIR` |
 
-`--engine seed_vc` says "arrives in slice 2". With `settings.engine = seed_vc` and no Seed-VC registered, tier A falls back to `identity`: the owner transmits their own voice.
+`--engine seed_vc` says "arrives in slice 2". With `settings.engine = seed_vc` and no Seed-VC registered, tier A falls back to `identity` (the take is sent unchanged; owner-approved, no warning needed).
 
 No GPU and no VB-Cable are needed for `identity`/`fake`: the app runs, the status shows a "VB-Cable not installed" notice and the virtual-mic stream is simply not opened; `--doctor` reports both. hw tests skip here, so `--verify` is expected to fail until slice 1.
 

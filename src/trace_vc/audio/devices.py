@@ -32,11 +32,16 @@ def cable_present(backend: StreamBackend) -> bool:
 def find(
     backend: StreamBackend, role: DeviceRole, name: str | None = None, host_api: str | None = None
 ) -> DeviceInfo | None:
-    """Resolve a role to a device. REAL_MIC: by name and host API, or the default input if `name` is None."""
+    """Resolve a role to a device. REAL_MIC: by name and host API, or the default input if `name` is None
+    (the first real mic when there is no default or it is the cable)."""
     if role is DeviceRole.REAL_MIC:
         if name is None:
             default = backend.default_input()
-            return None if default is None or is_cable_capture(default) else default
+            if default is not None and not is_cable_capture(default):
+                return default
+            # No default input, or CABLE Output is the default recording device: take the first real mic.
+            candidates = list_real_mic_candidates(backend)
+            return candidates[0] if candidates else None
         for d in list_real_mic_candidates(backend):
             if d.name == name and (host_api is None or d.host_api == host_api):
                 return d

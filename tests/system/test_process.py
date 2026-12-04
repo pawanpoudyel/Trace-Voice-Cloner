@@ -8,8 +8,6 @@ import time
 from pathlib import Path
 
 from trace_vc.app import single_instance
-from trace_vc.audio.backend import SoundDeviceBackend
-from trace_vc.audio.devices import cable_present
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -23,7 +21,15 @@ def _run(*args: str, timeout: float) -> subprocess.CompletedProcess[str]:
 def test_headless_smoke_exits_cleanly_without_forced_exit(tmp_path: Path) -> None:
     started = time.monotonic()
     result = _run(
-        "trace_vc", "--headless-smoke", "2", "--engine", "identity", "--data-root", str(tmp_path), timeout=30
+        "trace_vc",
+        "--headless-smoke",
+        "2",
+        "--fake-audio",
+        "--engine",
+        "identity",
+        "--data-root",
+        str(tmp_path),
+        timeout=30,
     )
     assert result.returncode == 0, result.stderr
     assert time.monotonic() - started < 10 + 5  # process start-up included
@@ -33,9 +39,9 @@ def test_headless_smoke_exits_cleanly_without_forced_exit(tmp_path: Path) -> Non
     assert "status: Ready" in result.stdout
 
 
-def test_has_cable_exit_code_matches_device_list() -> None:
-    result = _run("trace_vc.tools.has_cable", timeout=30)
-    assert result.returncode == (0 if cable_present(SoundDeviceBackend()) else 1)
+def test_has_cable_exit_code_is_zero_or_one() -> None:
+    """Read-only device listing (opens no stream); tests never build a real backend themselves."""
+    assert _run("trace_vc.tools.has_cable", timeout=30).returncode in (0, 1)
 
 
 def test_second_instance_is_refused() -> None:

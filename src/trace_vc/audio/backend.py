@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -13,6 +15,8 @@ from trace_vc.core.roles import DeviceRole
 
 SAMPLE_RATE = 48000
 BLOCK_FRAMES = 480
+START_ATTEMPTS = 2
+START_RETRY_S = 0.2
 
 FloatArray = npt.NDArray[np.float32]
 StreamCallback = Callable[[FloatArray, int], None]  # (indata or outdata of shape (frames, 1), frames)
@@ -61,8 +65,17 @@ class _SdStream:
 class SoundDeviceBackend:
     """WASAPI shared mode through sounddevice. The library is imported lazily."""
 
-    def __init__(self) -> None:
+    def __init__(self, thread_setup: Callable[[], None] | None = None) -> None:
+        """`thread_setup` runs once on every thread that opens a stream. PortAudio's WASAPI start fails
+        (PaErrorCode -9999) on a thread that has not initialised COM, so the app passes a COM initialiser."""
         self._sd: Any = None
+        self._thread_setup = thread_setup
+        self._seen = threading.local()
+
+    def _prepare_thread(self) -> None:
+        if self._thread_setup is not None and not getattr(self._seen, "ready", False):
+            self._thread_setup()
+            self._seen.ready = True
 
     def _lib(self) -> Any:
         if self._sd is None:
@@ -103,6 +116,7 @@ class SoundDeviceBackend:
 
     def open_stream(self, role: DeviceRole, endpoint: DeviceInfo, callback: StreamCallback) -> StreamHandle:
         sd = self._lib()
+        self._prepare_thread()
 
         def adapter(data: FloatArray, frames: int, time_info: Any, status: Any) -> None:
             callback(data, frames)
@@ -117,6 +131,15 @@ class SoundDeviceBackend:
             "callback": adapter,
             "extra_settings": extra,
         }
-        stream = sd.InputStream(**common) if role is DeviceRole.REAL_MIC else sd.OutputStream(**common)
-        stream.start()
-        return _SdStream(stream)
+        for attempt in range(START_ATTEMPTS):
+            stream = sd.InputStream(**common) if role is DeviceRole.REAL_MIC else sd.OutputStream(**common)
+            try:
+                stream.start()
+            except sd.PortAudioError:
+                stream.close()  # a stream that failed to start still holds the endpoint
+                if attempt == START_ATTEMPTS - 1:
+                    raise
+                time.sleep(START_RETRY_S)
+            else:
+                return _SdStream(stream)
+        raise AssertionError("unreachable")
