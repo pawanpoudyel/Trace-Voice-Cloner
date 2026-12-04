@@ -49,9 +49,21 @@ def match_loudness(clip: Mono, target_rms: float) -> Mono:
     return np.asarray(clip * np.float32(gain), dtype=np.float32)
 
 
+GPU_ERROR_WORDS = ("out of memory", "outofmemory", "cuda", "cublas", "cudnn", "acceleratorerror")
+
+
 def _is_gpu_error(exc: BaseException) -> bool:
-    text = f"{type(exc).__name__} {exc}".lower()
-    return "out of memory" in text or "outofmemory" in text or "cuda" in text
+    """CUDA errors and out-of-memory (torch.OutOfMemoryError: "CUDA out of memory..."), also as a cause."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        names = " ".join(cls.__name__ for cls in type(current).__mro__)
+        text = f"{names} {current}".lower()
+        if any(word in text for word in GPU_ERROR_WORDS):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 class InferenceWorker:
@@ -132,7 +144,10 @@ class InferenceWorker:
             engine.load()
             self._engine = engine
         except Exception as exc:
-            self._on_result(EngineFailed(f"{type(exc).__name__}: {str(exc)[:150]}"))
+            reason = (
+                str(exc) if getattr(exc, "user_facing", False) else f"{type(exc).__name__}: {str(exc)[:150]}"
+            )
+            self._on_result(EngineFailed(reason[:200]))
             return
         self._on_result(EngineReady())
 

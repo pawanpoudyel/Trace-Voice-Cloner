@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from trace_vc.core.session import SessionState
-from trace_vc.core.settings import LoadResult, RealMicRef, Settings
-from trace_vc.core.types import ClonedClip, CueKind, CueSound, Gain, Hz, Mono, Preset, Take, VoiceId
+from trace_vc.core.settings import HeadphonesRef, LoadResult, RealMicRef, Settings
+from trace_vc.core.types import Chord, ClonedClip, CueKind, CueSound, Gain, Hz, Mono, Preset, Take, VoiceId
 
 
 class Clock(Protocol):
@@ -36,6 +36,10 @@ class VoiceConverter(Protocol):
 
 class AudioPort(Protocol):
     """Streams, gate, take recorder, clip playback and cues. Controller thread only."""
+
+    def set_headphones(self, headphones: HeadphonesRef | None) -> None:
+        """Named headphones output for the next (re)open; None = System default (follows Windows)."""
+        ...
 
     def start(self, real_mic: RealMicRef | None) -> None: ...
 
@@ -85,7 +89,7 @@ class AudioPort(Protocol):
 class HotkeyPort(Protocol):
     """The real `hotkey.rawinput.HotkeyListener` (constructor takes `events_put(event, generation | None)`).
 
-    `capture_next_chord` arrives in slice 3."""
+    `capture_next_chord` is the read-only "press the key or combination" mode (Esc cancels)."""
 
     def run(self) -> None:
         """Blocks (an app-spawned thread runs it) until `stop()`."""
@@ -96,6 +100,12 @@ class HotkeyPort(Protocol):
     def set_chord(self, vks: Sequence[int]) -> None: ...
 
     def is_physically_down(self, vks: Sequence[int]) -> bool: ...
+
+    def capture_next_chord(self, on_done: Callable[[Chord | None], None]) -> None:
+        """`on_done(chord)` once on the hotkey thread, or `on_done(None)` on Esc / `cancel_capture`."""
+        ...
+
+    def cancel_capture(self) -> None: ...
 
 
 class UiPort(Protocol):

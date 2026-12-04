@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 import wave
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from trace_vc.core.errors import InvalidVoiceId
+from trace_vc.core.errors import BadVoiceName, InvalidVoiceId
+from trace_vc.core.policy import DEFAULT_POLICY, Policy
 from trace_vc.core.types import Hz, Mono, VoiceId, parse_voice_id
-from trace_vc.storage import atomic, migrations, paths
+from trace_vc.storage import atomic, decode, migrations, paths
 
 REFERENCE_NAME = "reference.wav"
 META_NAME = "voice.json"
@@ -29,8 +32,9 @@ class VoiceEntry:
 
 
 class VoiceLibrary:
-    def __init__(self, voices: Path | None = None) -> None:
+    def __init__(self, voices: Path | None = None, policy: Policy = DEFAULT_POLICY) -> None:
         self._root = voices if voices is not None else paths.voices_dir()
+        self._policy = policy
 
     def _dir(self, voice_id: str) -> Path:
         parse_voice_id(voice_id)  # rejects traversal such as '..\x' or '../x'
@@ -77,10 +81,19 @@ class VoiceLibrary:
         samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
         return samples, Hz(rate)
 
-    def add_decoded(self, name: str, samples: Mono, rate: Hz) -> VoiceId:
+    def check_name(self, name: str) -> str:
+        """The trimmed display name, or BadVoiceName (1..40 characters, unique ignoring case)."""
+        clean = name.strip()
+        limit = self._policy.voice_name_max_chars
+        if not 1 <= len(clean) <= limit:
+            raise BadVoiceName(f"Name must be 1 to {limit} characters")
+        if any(e.name.casefold() == clean.casefold() for e in self.list() if not e.broken):
+            raise BadVoiceName("A voice with that name already exists")
+        return clean
+
+    def add_decoded(self, name: str, samples: Mono, rate: Hz, source_ext: str = "") -> VoiceId:
         """Store a decoded reference clip: write into ``.tmp-<id>`` then rename (never a half voice)."""
-        if not name.strip() or len(name) > 100:
-            raise ValueError("voice name must be 1..100 characters")
+        clean = self.check_name(name)
         voice_id = parse_voice_id(f"v_{secrets.token_hex(6)}")
         tmp = self._root / f"{atomic.TMP_PREFIX}{voice_id}"
         atomic.make_dir(tmp)
@@ -92,7 +105,17 @@ class VoiceLibrary:
                 wav.setframerate(int(rate))
                 wav.writeframes(pcm.tobytes())
             atomic.write_json_atomic(
-                tmp / META_NAME, {"schema_version": migrations.VOICE_SCHEMA_VERSION, "name": name.strip()}
+                tmp / META_NAME,
+                {
+                    "schema_version": migrations.VOICE_SCHEMA_VERSION,
+                    "id": voice_id,
+                    "name": clean,
+                    "created_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "source_ext": source_ext,
+                    "duration_s": round(len(pcm) / int(rate), 3),
+                    "sample_rate": int(rate),
+                    "sha256": hashlib.sha256(pcm.tobytes()).hexdigest(),
+                },
             )
             atomic.move_dir_atomic(tmp, self._root / voice_id)
         except BaseException:
@@ -100,8 +123,14 @@ class VoiceLibrary:
             raise
         return voice_id
 
-    def add(self, *args: object, **kwargs: object) -> VoiceId:
-        raise NotImplementedError("slice 3: decode a user file, then add_decoded")
+    def add(self, name: str, path: Path) -> VoiceId:
+        """W5: validate the name, decode `path` safely (child process), require 5 s of speech, store.
+
+        Raises a `VoiceAddError` subclass whose text is the message for the window; nothing is saved then."""
+        clean = self.check_name(name)
+        decoded = decode.decode_reference(path, self._policy)
+        decode.require_speech(decoded, self._policy)
+        return self.add_decoded(clean, decoded.samples, decoded.rate, path.suffix.lower())
 
     def remove(self, voice_id: VoiceId) -> None:
         atomic.remove_voice_dir(self._dir(voice_id), self._root)

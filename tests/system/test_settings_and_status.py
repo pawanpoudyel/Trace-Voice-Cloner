@@ -39,11 +39,14 @@ def test_corrupt_settings_are_kept_as_bak_and_one_notice_shown(tmp_path: Path) -
     rig.shutdown()
 
 
-def test_unregistered_seed_vc_falls_back_to_identity_with_notice(tmp_path: Path) -> None:
-    rig = make_rig(tmp_path, engine="")  # falsy: use settings.engine, which defaults to seed_vc
-    assert rig.app.engine_name == "identity"
-    rig.wait_status("Ready")
-    assert any("Seed-VC engine arrives in slice 2" in n for n in rig.ui.notices)
+def test_seed_vc_without_model_files_says_so_and_does_not_fall_back(tmp_path: Path) -> None:
+    rig = make_rig(
+        tmp_path, engine="", wait_ready=False
+    )  # falsy: use settings.engine, which defaults to seed_vc
+    assert rig.app.engine_name == "seed_vc"
+    rig.settle(
+        lambda: rig.ui.status.startswith("Engine failed: Model files missing — run scripts/fetch_assets.py")
+    )
     rig.shutdown()
 
 

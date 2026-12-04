@@ -2,7 +2,7 @@
 
 Trace Voice Cloner: a Windows 11 app. Hold a hotkey, speak, release; friends on Discord hear the same words in a cloned voice through a virtual mic, and the real mic never leaks while the key is held. One Python 3.12 process, package `trace_vc`, pure core plus adapters ([design](docs/design.md), [product](PRODUCT.md)).
 
-Slice 0 is built: tier A with `identity`/`fake` engines. Not built yet: `fetch_assets.py`, `build.py`, installer, Seed-VC vendoring, voice add UI, hotkey capture dialog (slices 2-5). Default hotkey F9.
+Built: tier A (`identity`/`fake` engines) and slice 2 (the real `seed_vc` engine, `third_party/`, `scripts/fetch_assets.py`, `-m gpu` tests). Slice 3 (voice add/remove via the decode child `tools/decode_clip.py` + `storage/decode.py` with VAD numbers in `core.policy`; hotkey capture `HotkeyListener.capture_next_chord`; headphones dropdown; settings schema v2) is built. Not built yet: `build.py`, installer (slices 4-5). Default hotkey F9.
 
 ## Setup (once, then every shell)
 
@@ -26,7 +26,7 @@ Every shell sources the env script first, from the repo root. Otherwise uv build
 | diagnostics | `uv run --frozen python -m trace_vc --doctor [--strict] [--save]` |
 | other | `--reset-settings`; `python -m trace_vc.tools.has_cable`; dev flag `--data-root DIR` |
 
-`--engine seed_vc` says "arrives in slice 2". With `settings.engine = seed_vc` and no Seed-VC registered, tier A falls back to `identity` (the take is sent unchanged; owner-approved, no warning needed).
+The default engine is `seed_vc`; it needs the GPU and `.models/` (`uv run --frozen python scripts/fetch_assets.py`, the only networked script; `--from-dir DIR` seeds it from local files). Missing models show "Model files missing — run scripts/fetch_assets.py"; there is no silent fallback, `--engine identity` is the dev choice. Real-model tests: `uv run --frozen pytest -m gpu -q`.
 
 No GPU and no VB-Cable are needed for `identity`/`fake`: the app runs, the status shows a "VB-Cable not installed" notice and the virtual-mic stream is simply not opened; `--doctor` reports both. hw tests skip here, so `--verify` is expected to fail until slice 1.
 

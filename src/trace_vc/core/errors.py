@@ -21,3 +21,23 @@ class InvalidChord(TraceError, ValueError):
 
 class InvalidVoiceId(TraceError, ValueError):
     """A voice id does not match ``v_`` plus 12 lowercase hex digits."""
+
+
+class VoiceAddError(TraceError):
+    """Adding a voice failed. `str(error)` is the exact message the window shows; nothing was saved."""
+
+
+class ClipTooLarge(VoiceAddError):
+    pass
+
+
+class ClipUnreadable(VoiceAddError):
+    pass
+
+
+class ClipTooShort(VoiceAddError):
+    pass
+
+
+class BadVoiceName(VoiceAddError):
+    pass

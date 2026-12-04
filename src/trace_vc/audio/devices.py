@@ -1,4 +1,4 @@
-"""Device enumeration by role. Refuses the VB-Cable capture end as the real mic."""
+"""Device enumeration by role. Refuses the cable ends as real mic or headphones."""
 
 from __future__ import annotations
 
@@ -22,6 +22,15 @@ def list_real_mic_candidates(backend: StreamBackend) -> list[DeviceInfo]:
         d
         for d in backend.list_devices()
         if d.max_input_channels > 0 and PREFERRED_HOST_API in d.host_api and not is_cable_capture(d)
+    ]
+
+
+def list_headphones_candidates(backend: StreamBackend) -> list[DeviceInfo]:
+    """WASAPI outputs the owner may pick as headphones (never the cable's own render end)."""
+    return [
+        d
+        for d in backend.list_devices()
+        if d.max_output_channels > 0 and PREFERRED_HOST_API in d.host_api and not is_cable_render(d)
     ]
 
 
@@ -52,6 +61,15 @@ def find(
                 d
                 for d in backend.list_devices()
                 if is_cable_render(d) and d.max_output_channels > 0 and PREFERRED_HOST_API in d.host_api
+            ),
+            None,
+        )
+    if name is not None:  # HEADPHONES by name; None = the system default below
+        return next(
+            (
+                d
+                for d in list_headphones_candidates(backend)
+                if d.name == name and (host_api is None or d.host_api == host_api)
             ),
             None,
         )

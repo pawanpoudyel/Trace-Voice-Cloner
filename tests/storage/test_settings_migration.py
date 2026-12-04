@@ -1,0 +1,51 @@
+"""Settings schema v1 -> v2 (D40 headphones): every old value kept, new key defaulted, backup first."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from dataclasses import replace
+from pathlib import Path
+
+from trace_vc.core.settings import DEFAULTS, SCHEMA_VERSION, HeadphonesRef, RealMicRef, validate
+from trace_vc.core.types import Chord, Gain, Preset, VoiceId
+from trace_vc.storage.settings import SettingsStore
+
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "settings" / "settings_v1_full.json"
+
+
+def test_v1_settings_migrate_to_v2_keeping_every_value(tmp_path: Path) -> None:
+    shutil.copy(FIXTURE, tmp_path / "settings.json")
+    voices = tmp_path / "voices" / "v_3f9a1c2e7b41"
+    voices.mkdir(parents=True)
+    (voices / "voice.json").write_text("{}", encoding="utf-8")
+    result = SettingsStore(tmp_path).load()
+    assert result.notice is None
+    s = result.settings
+    assert s.real_mic == RealMicRef("Microphone (Fixture Mic)", "Windows WASAPI")
+    assert s.hotkey == Chord((16, 17, 86))
+    assert s.preset is Preset.QUALITY
+    assert (s.gain.virtual_mic, s.gain.headphones) == (Gain(0.4), Gain(0.65))
+    assert s.voice_id == VoiceId("v_3f9a1c2e7b41") and s.sounds is False and s.engine == "identity"
+    assert s.headphones is None  # new key defaults to "System default"
+    backups = list((tmp_path / "_backup").glob("1-*"))
+    assert len(backups) == 1  # data\ was copied before migrating
+    assert (backups[0] / "settings.json").is_file() and (backups[0] / "voices" / "v_3f9a1c2e7b41").is_dir()
+
+
+def test_saved_file_is_v2_with_headphones(tmp_path: Path) -> None:
+    shutil.copy(FIXTURE, tmp_path / "settings.json")
+    store = SettingsStore(tmp_path)
+    store.save(replace(store.load().settings, headphones=HeadphonesRef("Speakers (X)", "Windows WASAPI")))
+    saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert saved["schema_version"] == SCHEMA_VERSION == 2
+    assert saved["headphones"] == {"name": "Speakers (X)", "host_api": "Windows WASAPI"}
+    assert store.load().settings.headphones == HeadphonesRef("Speakers (X)", "Windows WASAPI")
+
+
+def test_default_headphones_is_null_and_bad_values_repair_to_default() -> None:
+    assert DEFAULTS.headphones is None
+    base = {"schema_version": 2}
+    assert validate({**base, "headphones": None}).headphones is None
+    assert validate({**base, "headphones": {"name": "", "host_api": "x"}}).headphones is None
+    assert validate({**base, "headphones": "Speakers"}).headphones is None

@@ -13,7 +13,15 @@ from trace_vc.storage import atomic
 Migration = Callable[[dict[str, Any]], dict[str, Any]]
 
 SETTINGS_SCHEMA_VERSION: int = core_settings.SCHEMA_VERSION
-SETTINGS_MIGRATIONS: dict[int, Migration] = {}  # from-version -> function producing from-version + 1
+
+
+def _settings_v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
+    """v2 adds `headphones` (name + host_api, or null = "System default", D40); every v1 value is kept."""
+    data.setdefault("headphones", None)
+    return data
+
+
+SETTINGS_MIGRATIONS: dict[int, Migration] = {1: _settings_v1_to_v2}  # from-version -> from-version + 1
 VOICE_SCHEMA_VERSION = 1
 VOICE_MIGRATIONS: dict[int, Migration] = {}
 

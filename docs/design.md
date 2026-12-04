@@ -29,7 +29,7 @@ Versions marked ✅ are proven by a spike on the owner's PC. Every dependency is
 | PyTorch + torchaudio | **2.11.0+cu128** ✅ (index `download.pytorch.org/whl/cu128`) | GPU inference; kaldi fbank for CAMPPlus | Proven on RTX 5060 (sm_120 in the arch list, 15.4 TFLOPS fp16). torch 2.15 ships only cu132; adopt it only via the torch-bump procedure | 2.15.0+cu132 (unproven), ONNX/TensorRT (later optimisation) |
 | Seed-VC, vendored inference subset | commit `51383efd921027683c89e5348211d93ff12ac2a8` ✅, GPL-3.0 code and weights | Voice conversion | Best zero-shot evidence; `diffusion_steps` is the quality knob; measured on the target ([ADR 0002](decisions/0002-seed-vc-vendored-gpl.md)) | MeanVC2 (Apache-2.0, 16 kHz, unproven on Windows): the documented swap-in |
 | DAC `nn/quantize.py`, `nn/layers.py` | copied from `descriptinc/descript-audio-codec` (MIT) ✅ | `VectorQuantize`, `WNConv1d` used by Seed-VC | Two files instead of a package pulling ~20 dependencies, including protobuf < 3.20 | `descript-audio-codec` package |
-| transformers (+ tokenizers, huggingface-hub, safetensors) | **4.46.3** ✅ — **to be removed in slice 2** (owner, 2026-12-04): vendor the Whisper encoder + log-mel extractor (Apache-2.0) and drop transformers, tokenizers, huggingface-hub, regex, requests, jinja2 | Whisper-small encoder used by Seed-VC; loaded from local files only | Seed-VC was written against 4.x; proven | 5.x (untested with the vendored code) |
+| ~~transformers (+ tokenizers, huggingface-hub)~~ **removed 2026-12-04** | the Whisper-small encoder and log-mel extractor are vendored in `third_party/whisper_enc` (Apache-2.0, cut from transformers 4.46.3, output bit-identical); transformers, tokenizers, huggingface-hub, regex, requests, tqdm, certifi, charset-normalizer, idna and urllib3 left the lock | Whisper-small encoder used by Seed-VC; loaded from local safetensors | no hub client in the app at all | - |
 | numpy | **1.26.4** ✅ | Audio buffers | Proven with the vendored code | 2.x (untested with the vendored code) |
 | einops 0.8.0, munch 4.0.0, pyyaml | ✅ | Seed-VC's own imports | Required by the vendored code | — |
 | python-sounddevice | **0.5.6** ✅ (bundles PortAudio 19.7) | The three streams: real mic, virtual mic, headphones (WASAPI shared) | Sees the owner's devices at 48 kHz | soundcard, PyAudioWPatch |
@@ -205,16 +205,19 @@ The engine selection is `settings.engine`, a hidden field defaulting to `"seed_v
 | Logs | `data\logs\app.log` (3 × 1 MB, rotating), `fault.log`, `doctor.txt` | `diag` | rotating |
 | Weights | `models\*.safetensors` (read-only) | installer | version lifetime |
 
-**settings.json (schema v1):**
+**settings.json (schema v2; v1 had no `headphones`, migrated by `SETTINGS_MIGRATIONS[1]`):**
 ```json
 {"schema_version": 1,
  "real_mic": {"name": "Microphone (FDUCE SL40 Audio Device)", "host_api": "Windows WASAPI"},
  "hotkey": {"vks": [120]}, "preset": "light",
  "gain": {"virtual_mic": 1.0, "headphones": 0.8},
- "voice_id": "v_3f9a1c2e7b41", "sounds": true, "engine": "seed_vc"}
+ "voice_id": "v_3f9a1c2e7b41", "sounds": true, "engine": "seed_vc",
+ "headphones": null}
 ```
 - Devices are identified by name plus host API, because PortAudio indices change between runs.
 - A missing device shows in the status line; the virtual mic stays silent.
+- `headphones` is `{name, host_api}` or `null` = "System default" (follows the Windows default output). A named output that disappears plays on the System default with a notice (the saved name is kept).
+- Adding a voice: `storage.decode` runs `python -I -m trace_vc.tools.decode_clip` (PyAV + soxr, mono, 24 kHz, first 30 s, binary message on stdout, killed after `decode_timeout_s`), then an energy VAD (`Policy.vad_*`) must find 5 s of speech. The window shows "Adding voice…" while `VoiceLibrary.add` runs on a `voice-add` thread (`app.threads.spawn`, THREAD001), which posts `VoiceAdded` back to the controller; the controller thread never waits on the decode. A take with a real engine and no voice shows exactly "Add a voice first" (the controller refuses before the worker, `ConversionFailed(verbatim=True)`; the gate reopens by the normal rule).
 
 **Voice identity:** `voice_id = "v_" + 12 hex` (regex-validated; never user-supplied). The name is for display only: 1–40 characters, unique ignoring case. `voice.json` holds `{schema_version, id, name, created_utc, source_ext, duration_s, sample_rate, sha256}`; `reference.wav` is PCM16 mono, ≤ 30 s. Paths are resolved and must stay under `voices\`. JSON files are capped at 64 KB.
 
@@ -445,3 +448,6 @@ Source: `.scratch/spikes/py312/RESULT.md` (includes the package vetting table an
 - Raw Input when an **elevated** window is in front (expected to be blocked; the README covers it)
 
 The < 4 GB installer figure is a **target until R5 runs**. Passthrough: end to end is 85-105 ms on the owner's rig (WASAPI shared + VB-Cable floor); the owner accepted ~100 ms (D38) and acceptance 1 now bounds only what our code adds (≤ 10 ms).
+
+## Precision (2026-12-04, owner: "use models in half precision")
+Whisper encoder, BigVGAN and the DiT weights are true fp16 on the GPU (VRAM resident 1.19 -> 0.75 GiB). The DiT still runs under fp16 autocast: its timestep embedding, RMSNorm and rotary code upcast to fp32 by design, so pure fp16 fails (dtype mismatch) without patching vendored code. CAMPPlus and the length regulator stay fp32 (small, and they set the style vector and prompt). Output differs from the old fp32-weight/autocast engine by correlation ~0.99 (diffusion trajectory), log-mel L1 0.015. `load()` warms up with 6 s of audio at both presets.

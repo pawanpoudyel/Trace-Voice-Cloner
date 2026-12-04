@@ -18,7 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from trace_vc.app import threads
 from trace_vc.audio.engine import AudioEngine
+from trace_vc.core.errors import VoiceAddError
 from trace_vc.core.policy import Policy
 from trace_vc.core.ports import Clock, HotkeyPort, SettingsStore
 from trace_vc.core.session import (
@@ -45,12 +47,14 @@ from trace_vc.core.session import (
     SubmitConversion,
     Tick,
     ZeroFillClips,
+    state_text,
 )
 from trace_vc.core.settings import Gains, Settings
-from trace_vc.core.types import Preset, Take, VoiceId, parse_voice_id
+from trace_vc.core.types import Chord, Preset, Take, VoiceId, parse_voice_id
 from trace_vc.diag import log
 from trace_vc.infer.worker import ConversionJob, InferenceWorker
 from trace_vc.storage import atomic
+from trace_vc.storage.voices import VoiceLibrary
 from trace_vc.ui import bridge
 from trace_vc.ui.bridge import Command, UiBridge
 
@@ -58,6 +62,10 @@ PLACEHOLDER_VOICE_ID: VoiceId = parse_voice_id("v_000000000000")  # fake/identit
 ENGINES_WITHOUT_VOICE = frozenset({"fake", "identity"})
 MIC_RETRY_S = 2.0  # design section 6: MicLost -> retry every 2 s
 LOG_TEXT_MAX = 190
+NO_VOICE_TEXT = "Add a voice first"  # PRODUCT W5: a take with a real engine and no voice
+
+
+Spawn = Callable[[str, Callable[[], None]], object]  # app.threads.spawn (THREAD001)
 
 
 @dataclass(frozen=True)
@@ -81,6 +89,8 @@ class Controller:
         engine_name: str,
         data_dir: Path,
         open_folder: Callable[[Path], None],
+        voices: VoiceLibrary | None = None,
+        spawn: Spawn = threads.spawn,
     ) -> None:
         self.session = session
         self.audio = audio
@@ -93,6 +103,11 @@ class Controller:
         self.engine_name = engine_name
         self.data_dir = data_dir
         self.open_folder = open_folder
+        self.voices = voices if voices is not None else VoiceLibrary(data_dir / "voices")
+        self._spawn = spawn
+        self.adding_voice = False  # a voice-add worker is running (its VoiceAdded command is still to come)
+        self.audio.set_headphones(session.settings.headphones)
+        self._drop_missing_voice()
         self.take: Take | None = None
         self.engines_without_voice = ENGINES_WITHOUT_VOICE  # engines that need no target voice (dev/test)
         self.watchdog = KeyWatchdog(policy.watchdog_ticks)
@@ -202,10 +217,102 @@ class Controller:
                 self.ui.post_notice(message)
             log.event("audio_opened", notes="; ".join(messages)[:LOG_TEXT_MAX])
 
+    # ------------------------------------------------------------------ voices (W5)
+    def _drop_missing_voice(self) -> None:
+        """A saved selection whose folder is gone (or broken) is cleared, never an error."""
+        selected = self.settings.voice_id
+        if selected is not None and selected not in {v for v, _ in self.voices.list_voices()}:
+            self.session.update_settings(dataclasses.replace(self.settings, voice_id=None))
+
+    def voices_update(self) -> bridge.VoicesUpdate:
+        return bridge.VoicesUpdate(tuple(self.voices.list_voices()), self.settings.voice_id)
+
+    def _add_voice(self, command: bridge.AddVoice) -> None:
+        """Decoding waits on a child process, so it runs on a worker thread; `VoiceAdded` comes back here."""
+        if self.adding_voice:
+            self.ui.post_notice("Still adding the previous voice")
+            return
+        self.adding_voice = True
+        self.ui.post_status("Adding voice…")
+
+        def work() -> None:
+            try:
+                voice_id: VoiceId | None = self.voices.add(command.name, command.path)
+                error = None
+            except VoiceAddError as exc:
+                voice_id, error = None, str(exc)
+                log.event("voice_add_failed", reason=type(exc).__name__)
+            except Exception as exc:  # never leave the window on "Adding voice…"
+                voice_id, error = None, "The clip could not be added"
+                log.event("voice_add_failed", reason=type(exc).__name__)
+            self.command(bridge.VoiceAdded(voice_id, error))
+
+        self._spawn("voice-add", work)
+
+    def _voice_added(self, command: bridge.VoiceAdded) -> None:
+        self.adding_voice = False
+        self.ui.post_status(state_text(self.session.state))
+        if command.voice_id is None:
+            self.ui.post_error(command.error or "The clip could not be added")
+            return
+        log.event("voice_added")
+        self._apply(dataclasses.replace(self.settings, voice_id=command.voice_id))
+        self.ui.post(self.voices_update())
+
+    def _remove_voice(self, command: bridge.RemoveVoice) -> None:
+        self.voices.remove(command.voice_id)
+        log.event("voice_removed")
+        if self.settings.voice_id == command.voice_id:
+            self._apply(dataclasses.replace(self.settings, voice_id=None))
+        self.ui.post(self.voices_update())
+
+    def _select_voice(self, command: bridge.SelectVoice) -> None:
+        chosen = command.voice_id
+        if chosen is not None and chosen not in {v for v, _ in self.voices.list_voices()}:
+            chosen = None
+        self._apply(dataclasses.replace(self.settings, voice_id=chosen))
+
+    # ------------------------------------------------------------------ hotkey capture (W6)
+    def _capture_hotkey(self) -> None:
+        if self.busy or self.session.key_down:
+            self.ui.post_notice("Finish the current take before changing the hotkey")
+            self.ui.post(bridge.HotkeyUpdate(self.settings.hotkey.display_name(), captured=False))
+            return
+        self.hotkey.capture_next_chord(lambda chord: self.command(bridge.HotkeyCaptured(chord)))
+
+    def _hotkey_captured(self, chord: Chord | None) -> None:
+        if chord is None:
+            self.ui.post(bridge.HotkeyUpdate(self.settings.hotkey.display_name(), captured=False))
+            return
+        self._apply(dataclasses.replace(self.settings, hotkey=chord))
+        self.hotkey.set_chord(chord.vks)
+        name = chord.display_name()
+        log.event("hotkey_set", name=name)
+        self.ui.post(bridge.HotkeyUpdate(name, captured=True))
+
     # ------------------------------------------------------------------ commands
     def _on_command(self, command: Command) -> None:
         settings = self.settings
-        if isinstance(command, bridge.SetRealMic):
+        if isinstance(command, bridge.SetHeadphones):
+            self._apply(dataclasses.replace(settings, headphones=command.headphones))
+            self.audio.set_headphones(command.headphones)
+            self.audio.reopen(settings.real_mic, busy=self.busy or self.session.key_down)
+            self.report_audio()
+        elif isinstance(command, bridge.AddVoice):
+            self._add_voice(command)
+        elif isinstance(command, bridge.VoiceAdded):
+            self._voice_added(command)
+        elif isinstance(command, bridge.RemoveVoice):
+            self._remove_voice(command)
+        elif isinstance(command, bridge.SelectVoice):
+            self._select_voice(command)
+        elif isinstance(command, bridge.CaptureHotkey):
+            self._capture_hotkey()
+        elif isinstance(command, bridge.CancelHotkeyCapture):
+            self.hotkey.cancel_capture()
+        elif isinstance(command, bridge.HotkeyCaptured):
+            self._hotkey_captured(command.chord)
+        elif isinstance(command, bridge.SetRealMic):
             self._apply(dataclasses.replace(settings, real_mic=command.real_mic))
             self.audio.reopen(command.real_mic, busy=self.busy or self.session.key_down)
             self.report_audio()
@@ -248,13 +355,20 @@ class Controller:
         if take is None:
             refusal = "no take to convert"
         elif voice is None:
-            refusal = "no voice selected"
-        elif not self.worker.submit(ConversionJob(take, voice, preset)):
-            refusal = "the converter is busy"
+            refusal = NO_VOICE_TEXT
+        else:
+            reference = None
+            if voice != PLACEHOLDER_VOICE_ID:
+                try:
+                    reference = self.voices.load_reference(voice)
+                except (OSError, ValueError):
+                    refusal = "the selected voice could not be read"
+            if refusal is None and not self.worker.submit(ConversionJob(take, voice, preset, reference)):
+                refusal = "the converter is busy"
         if refusal is not None:
             if take is not None:
                 take.samples[:] = 0.0
-            self.post(ConversionFailed(refusal))
+            self.post(ConversionFailed(refusal, verbatim=refusal == NO_VOICE_TEXT))
 
     def poll_physical_key(self) -> None:
         if self.watchdog.observe(self.hotkey.is_physically_down(self.settings.hotkey.vks)):

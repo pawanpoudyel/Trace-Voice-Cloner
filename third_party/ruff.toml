@@ -1,0 +1,3 @@
+# Vendored upstream code is checked by VENDOR001 (sha256 + patch table), not by ruff.
+exclude = ["*"]
+cache-dir = "../.cache/ruff"

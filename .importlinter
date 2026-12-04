@@ -37,8 +37,6 @@ forbidden_modules =
     tkinter
     soxr
     av
-    transformers
-    huggingface_hub
     safetensors
     yaml
     munch
@@ -59,12 +57,10 @@ source_modules =
 forbidden_modules =
     torch
     torchaudio
-    transformers
 allow_indirect_imports = True
 ignore_imports =
     trace_vc.infer.** -> torch
     trace_vc.infer.** -> torchaudio
-    trace_vc.infer.** -> transformers
 unmatched_ignore_imports_alerting = none
 
 [importlinter:contract:G1-sounddevice-only-in-backend]

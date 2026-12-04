@@ -195,6 +195,12 @@ def test_conversion_failure_keeps_gate_closed_until_idle_rules() -> None:
     assert OpenGate in kinds(s.handle(KeyUp(14.0), 14.0))
 
 
+def test_verbatim_failure_shows_its_text_as_is_and_still_reopens_the_gate() -> None:
+    s = session_in(S.CONVERTING)
+    fx = s.handle(ConversionFailed("Add a voice first", verbatim=True), 13.0)
+    assert Status("Add a voice first") in fx and OpenGate in kinds(fx) and st(s) is S.IDLE
+
+
 def test_gpu_failure_reloads_once_then_fatal() -> None:
     s = session_in(S.CONVERTING)
     fx = s.handle(ConversionFailed("oom", gpu_error=True), 12.0)

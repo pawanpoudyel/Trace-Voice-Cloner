@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import queue
 from dataclasses import dataclass
+from pathlib import Path
 
 from trace_vc.core.session import SessionState
-from trace_vc.core.settings import RealMicRef, Settings
-from trace_vc.core.types import Gain, Preset
+from trace_vc.core.settings import HeadphonesRef, RealMicRef, Settings
+from trace_vc.core.types import Chord, Gain, Preset, VoiceId
 
 # --------------------------------------------------------------------------- commands (UI -> controller)
 
@@ -42,6 +43,54 @@ class SetSounds(Command):
 
 
 @dataclass(frozen=True)
+class SetHeadphones(Command):
+    headphones: HeadphonesRef | None  # None = System default
+
+
+@dataclass(frozen=True)
+class SelectVoice(Command):
+    voice_id: VoiceId | None
+
+
+@dataclass(frozen=True)
+class AddVoice(Command):
+    name: str
+    path: Path
+
+
+@dataclass(frozen=True)
+class VoiceAdded(Command):
+    """Posted by the voice-add worker thread when `VoiceLibrary.add` ended: the new voice or the message."""
+
+    voice_id: VoiceId | None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class RemoveVoice(Command):
+    """Sent only after the window's confirmation dialog (I5)."""
+
+    voice_id: VoiceId
+
+
+@dataclass(frozen=True)
+class CaptureHotkey(Command):
+    """Start "press the key or combination"."""
+
+
+@dataclass(frozen=True)
+class CancelHotkeyCapture(Command):
+    pass
+
+
+@dataclass(frozen=True)
+class HotkeyCaptured(Command):
+    """Posted by the hotkey thread's capture callback: the chord, or None when Esc cancelled."""
+
+    chord: Chord | None
+
+
+@dataclass(frozen=True)
 class OpenDataFolder(Command):
     pass
 
@@ -57,6 +106,14 @@ COMMAND_TYPES: tuple[type[Command], ...] = (
     SetVirtualMicGain,
     SetHeadphonesGain,
     SetSounds,
+    SetHeadphones,
+    SelectVoice,
+    AddVoice,
+    VoiceAdded,
+    RemoveVoice,
+    CaptureHotkey,
+    CancelHotkeyCapture,
+    HotkeyCaptured,
     OpenDataFolder,
     Quit,
 )
@@ -69,7 +126,8 @@ class UiContext:
     settings: Settings
     real_mics: tuple[RealMicRef, ...]
     hotkey_name: str
-    voices: tuple[str, ...] = ()  # display names; the voice library UI is slice 3
+    headphones: tuple[HeadphonesRef, ...] = ()  # real outputs to offer after "System default"
+    voices: tuple[tuple[VoiceId, str], ...] = ()  # (id, display name) of the healthy voices
 
 
 # --------------------------------------------------------------------------- updates (controller -> UI)
@@ -96,6 +154,27 @@ class NoticeUpdate(Update):
     text: str
 
 
+@dataclass(frozen=True)
+class ErrorUpdate(Update):
+    """A message the window shows in a dialog (for example a voice that could not be added)."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class VoicesUpdate(Update):
+    voices: tuple[tuple[VoiceId, str], ...]
+    selected: VoiceId | None
+
+
+@dataclass(frozen=True)
+class HotkeyUpdate(Update):
+    """The hotkey name to show; `captured` is False when the capture was cancelled."""
+
+    name: str
+    captured: bool
+
+
 class UiBridge:
     """Thread-safe queue of updates from T-ctl to T-ui. The window drains it from `after(30)`."""
 
@@ -113,6 +192,9 @@ class UiBridge:
 
     def post_notice(self, text: str) -> None:
         self.post(NoticeUpdate(text))
+
+    def post_error(self, text: str) -> None:
+        self.post(ErrorUpdate(text))
 
     def drain(self) -> list[Update]:
         """Everything queued so far, oldest first (never blocks)."""

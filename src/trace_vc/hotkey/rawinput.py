@@ -12,13 +12,14 @@ import ctypes.wintypes as w
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
-from trace_vc.core.chord import ChordTracker, Edge
+from trace_vc.core.chord import Captured, ChordCapture, ChordTracker, Edge
 from trace_vc.core.ports import Clock
 from trace_vc.core.session import Event, KeyDown, KeyUp
 from trace_vc.core.types import Chord
 from trace_vc.hotkey import winapi
 
 EdgeSink = Callable[[Event, int | None], None]
+CaptureSink = Callable[[Chord | None], None]  # the captured chord, or None when cancelled (Esc)
 
 # Raw Input reports the generic modifier codes; map the left/right variants a chord may hold onto them.
 _GENERIC = {0xA0: 0x10, 0xA1: 0x10, 0xA2: 0x11, 0xA3: 0x11, 0xA4: 0x12, 0xA5: 0x12}
@@ -43,6 +44,8 @@ class HotkeyListener:
         self._events_put = events_put
         self._clock = clock
         self._pending: Chord | None = None
+        self._capture: ChordCapture | None = None
+        self._capture_sink: CaptureSink | None = None
         self._thread_id = 0
         self._stop_requested = False
         self._hwnd: int | None = None
@@ -55,6 +58,10 @@ class HotkeyListener:
         if self._pending is not None:
             self._apply_chord()
         vk = _GENERIC.get(vk, vk)
+        capture = self._capture
+        if capture is not None:  # capture mode: the owner is choosing a hotkey; nothing else reacts
+            self._feed_capture(capture, vk, is_down)
+            return
         if vk not in self._keys:
             return  # I7: not stored, not logged, no other work
         edge = self._tracker.feed(vk, is_down)
@@ -63,6 +70,27 @@ class HotkeyListener:
             self._events_put(KeyDown(self._clock.now()), generation)
         elif edge is Edge.UP:
             self._events_put(KeyUp(self._clock.now()), None)
+
+    def capture_next_chord(self, on_done: CaptureSink) -> None:
+        """Any thread. Read-only capture of the next key or combination: `on_done(chord)` runs once on the
+        hotkey thread when every key is released; `on_done(None)` when Esc cancels (or `cancel_capture`).
+        While capturing, the normal hotkey does not fire. Only the chord is reported; nothing is logged."""
+        self._capture_sink = on_done
+        self._capture = ChordCapture()
+
+    def cancel_capture(self) -> None:
+        """Any thread. Ends a running capture with `on_done(None)`; no effect when none is running."""
+        sink, self._capture, self._capture_sink = self._capture_sink, None, None
+        if sink is not None:
+            sink(None)
+
+    def _feed_capture(self, capture: ChordCapture, vk: int, is_down: bool) -> None:
+        done: Captured | None = capture.feed(vk, is_down)
+        if done is None:
+            return
+        sink, self._capture, self._capture_sink = self._capture_sink, None, None
+        if sink is not None:
+            sink(done.chord)
 
     def set_chord(self, vks: Sequence[int]) -> None:
         """Any thread. Applied by the hotkey thread at its next key event; the held-key state is forgotten."""

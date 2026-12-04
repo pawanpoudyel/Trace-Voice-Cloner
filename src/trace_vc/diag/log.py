@@ -81,7 +81,7 @@ def shutdown() -> None:
         _fault_fd = None
 
 
-def event(name: str, **fields: Any) -> None:
+def event(name: str, /, **fields: Any) -> None:
     """Log one event. Bad fields raise in strict mode (dev, tests) and drop the whole event otherwise."""
     try:
         record = {"t": round(time.time(), 3), "event": _check(name)}

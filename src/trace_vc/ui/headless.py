@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from trace_vc.ui.bridge import Command, NoticeUpdate, StatusUpdate, UiBridge
+from trace_vc.core.types import VoiceId
+from trace_vc.ui.bridge import (
+    Command,
+    ErrorUpdate,
+    HotkeyUpdate,
+    NoticeUpdate,
+    StatusUpdate,
+    UiBridge,
+    VoicesUpdate,
+)
 
 
 class HeadlessUi:
@@ -13,6 +22,10 @@ class HeadlessUi:
         self.commands = commands
         self.statuses: list[str] = []
         self.notices: list[str] = []
+        self.errors: list[str] = []
+        self.voices: tuple[tuple[VoiceId, str], ...] = ()  # what the Voice dropdown would list
+        self.selected_voice: VoiceId | None = None
+        self.hotkey_updates: list[HotkeyUpdate] = []
 
     def pump(self) -> None:
         """What the Tk `after(30)` pump does: drain the bridge into the recorded lists."""
@@ -21,6 +34,12 @@ class HeadlessUi:
                 self.statuses.append(update.text)
             elif isinstance(update, NoticeUpdate):
                 self.notices.append(update.text)
+            elif isinstance(update, ErrorUpdate):
+                self.errors.append(update.text)
+            elif isinstance(update, VoicesUpdate):
+                self.voices, self.selected_voice = update.voices, update.selected
+            elif isinstance(update, HotkeyUpdate):
+                self.hotkey_updates.append(update)
 
     @property
     def status(self) -> str:

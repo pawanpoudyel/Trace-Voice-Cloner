@@ -79,6 +79,7 @@ class ConversionDone(Event):
 class ConversionFailed(Event):
     reason: str
     gpu_error: bool = False  # CUDA error / out of memory: worth one engine reload
+    verbatim: bool = False  # `reason` is the whole status text (no "Conversion failed:" prefix)
 
 
 @dataclass(frozen=True)
@@ -214,6 +215,11 @@ _STATE_TEXT: dict[SessionState, str] = {
     SessionState.MIC_LOST: "Real mic disconnected",
     SessionState.FATAL: GPU_FATAL_TEXT,
 }
+
+
+def state_text(state: SessionState) -> str:
+    """The status line a state shows by default."""
+    return _STATE_TEXT[state]
 
 
 class KeyWatchdog:
@@ -385,7 +391,7 @@ class Session:
             return
         self._converting = False
         if not event.gpu_error:
-            self._status(f"Conversion failed: {event.reason}")
+            self._status(event.reason if event.verbatim else f"Conversion failed: {event.reason}")
         elif self._reload_used:
             self._fatal = True
             self._status(GPU_FATAL_TEXT)

@@ -53,6 +53,8 @@ class FakeBackend:
             probe  # returns (gate generation, number of gate opens logged) before each virtual-mic block
         )
         self.callbacks: dict[DeviceRole, StreamCallback] = {}
+        self.headphones_names = ["Headphones (Fake)"]  # real outputs; the first is the Windows default
+        self.opened: dict[DeviceRole, DeviceInfo] = {}  # the endpoint each role was last opened on
         self.blocks_done = 0
         self.received: dict[DeviceRole, list[FloatArray]] = {r: [] for r in DeviceRole}
         self.virtual_mic_blocks: list[VirtualMicBlock] = []
@@ -60,9 +62,9 @@ class FakeBackend:
         self._out = np.zeros((BLOCK_FRAMES, 1), dtype=np.float32)
 
     def list_devices(self) -> list[DeviceInfo]:
-        devices = [
-            DeviceInfo(0, "Microphone (Fake Real Mic)", HOST_API, 1, 0, 48000.0),
-            DeviceInfo(1, "Headphones (Fake)", HOST_API, 0, 2, 48000.0),
+        devices = [DeviceInfo(0, "Microphone (Fake Real Mic)", HOST_API, 1, 0, 48000.0)]
+        devices += [
+            DeviceInfo(10 + i, name, HOST_API, 0, 2, 48000.0) for i, name in enumerate(self.headphones_names)
         ]
         if self.with_cable:
             devices.append(DeviceInfo(2, "CABLE Input (VB-Audio Virtual Cable)", HOST_API, 0, 2, 48000.0))
@@ -73,10 +75,11 @@ class FakeBackend:
         return self.list_devices()[0]
 
     def default_output(self) -> DeviceInfo | None:
-        return self.list_devices()[1]
+        return self.list_devices()[1] if self.headphones_names else None
 
     def open_stream(self, role: DeviceRole, endpoint: DeviceInfo, callback: StreamCallback) -> StreamHandle:
         self.callbacks[role] = callback
+        self.opened[role] = endpoint
         return _FakeStream(self, role)
 
     def step(self, n_blocks: int = 1) -> None:

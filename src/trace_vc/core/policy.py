@@ -19,6 +19,14 @@ class Policy:
     voice_max_s: float = 30.0
     voice_max_bytes: int = 100_000_000
     accepted_exts: tuple[str, ...] = (".wav", ".mp3", ".flac", ".m4a", ".ogg")
+    voice_name_max_chars: int = 40
+    voice_rate: int = 24000  # reference clips are stored mono PCM16 at this rate
+    decode_timeout_s: float = 20.0  # the decode child is killed after this
+    # Energy VAD ("speech" = loud frames), see storage.decode.speech_seconds. A frame is speech when its
+    # RMS is above BOTH the absolute floor and (the 95th-percentile frame RMS minus vad_relative_db).
+    vad_frame_s: float = 0.02
+    vad_floor_dbfs: float = -45.0
+    vad_relative_db: float = 30.0
     stream_rate: int = 48000
     block_frames: int = 480
     watchdog_ticks: int = 2

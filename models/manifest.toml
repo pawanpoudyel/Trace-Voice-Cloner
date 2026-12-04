@@ -1,0 +1,65 @@
+# Converted model files (fp16 safetensors) shipped in models/ (dev: .models/). Written by
+# scripts/fetch_assets.py --write-manifest; LICENSE001 requires an SPDX licence on every entry.
+
+# Licences verified 2026-12-04 against each publisher's model card at the pinned revision (metadata `license:` field):
+#   Plachta/Seed-VC            gpl-3.0     https://huggingface.co/Plachta/Seed-VC/blob/257283f9f41585055e8f858fba4fd044e5caed6e/README.md
+#   funasr/campplus            apache-2.0  https://huggingface.co/funasr/campplus/blob/e4b6ede7ce16997aff4ae69fbca1f0175e2afede/README.md
+#   nvidia/bigvgan_v2_22khz_80band_256x  mit  https://huggingface.co/nvidia/bigvgan_v2_22khz_80band_256x/blob/633ff708ed5b74903e86ff1298cf4a98e921c513/README.md
+#   openai/whisper-small       apache-2.0  https://huggingface.co/openai/whisper-small/blob/973afd24965f72e36ca33b3055d56a652f456b4d/README.md
+# The Hub says "gpl-3.0" without only/or-later; we record GPL-3.0-only (the stricter reading; the vendored code is GPL-3.0).
+
+[[file]]
+path = "seedvc_dit_22k.safetensors"
+sha256 = "2ebbbb0cedb585f914f129401bd4c4ee7fac1b7f7cf12477f487aa4b47d74759"
+bytes = 206123800
+license = "GPL-3.0-only"
+source = "https://huggingface.co/Plachta/Seed-VC/resolve/257283f9f41585055e8f858fba4fd044e5caed6e/DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned.pth"
+
+[[file]]
+path = "seedvc_dit_22k.yml"
+sha256 = "27a91ac41bdb41d0b6951c63642d791b4a70d60b9fc5550eb645f9ddcb3c94da"
+bytes = 2289
+license = "GPL-3.0-only"
+source = "https://huggingface.co/Plachta/Seed-VC/resolve/257283f9f41585055e8f858fba4fd044e5caed6e/config_dit_mel_seed_uvit_whisper_small_wavenet.yml"
+
+[[file]]
+path = "campplus.safetensors"
+sha256 = "96b8cc0a066e9c3fc5928c270a59f3d63c815de845211f05879b387edb1b474d"
+bytes = 27831336
+license = "Apache-2.0"
+source = "https://huggingface.co/funasr/campplus/resolve/e4b6ede7ce16997aff4ae69fbca1f0175e2afede/campplus_cn_common.bin"
+
+[[file]]
+path = "bigvgan_22k.safetensors"
+sha256 = "3386062cf8063f33b9c863dd54f8c69c12a6c6e23977bb47f93da32199cb1bbb"
+bytes = 224474680
+license = "MIT"
+source = "https://huggingface.co/nvidia/bigvgan_v2_22khz_80band_256x/resolve/633ff708ed5b74903e86ff1298cf4a98e921c513/bigvgan_generator.pt"
+
+[[file]]
+path = "bigvgan_22k.json"
+sha256 = "88a1f47acf747db0b21e97a389d838566147f7a5464583ff5c8d819d870f03ee"
+bytes = 1405
+license = "MIT"
+source = "https://huggingface.co/nvidia/bigvgan_v2_22khz_80band_256x/resolve/633ff708ed5b74903e86ff1298cf4a98e921c513/config.json"
+
+[[file]]
+path = "whisper_small_encoder.safetensors"
+sha256 = "188fcfb8ace0f7913ae1b380d8b6dc6041c0b82701451f3a71ef62718c0a31ac"
+bytes = 176329288
+license = "Apache-2.0"
+source = "https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/model.safetensors"
+
+[[file]]
+path = "whisper_small_config.json"
+sha256 = "e6a2b489da1b5aed65a8eb8d1e7466fa867ad5643a8bc138ba708bd56b2875c4"
+bytes = 1967
+license = "Apache-2.0"
+source = "https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/config.json"
+
+[[file]]
+path = "whisper_small_preprocessor.json"
+sha256 = "9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666"
+bytes = 184990
+license = "Apache-2.0"
+source = "https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/preprocessor_config.json"

@@ -2,8 +2,9 @@
 
 Startup order: runtime env first (before anything can import torch/transformers) -> offline guard -> ENV001
 (dev) -> single instance -> logging -> sweep leftovers -> build (loads settings) -> run.
-Engine choice: `--engine` wins; otherwise `settings.engine`. While `seed_vc` is not registered (slice 2),
-tier A falls back to `identity` with a notice; an explicit `--engine seed_vc` refuses with a message.
+Engine choice: `--engine` wins; otherwise `settings.engine` (default `seed_vc`). There is no silent fallback:
+missing model files show "Model files missing - run scripts/fetch_assets.py"; `--engine identity` is the
+owner's explicit dev choice.
 Hidden dev flag `--fake-audio` uses the silent NullBackend (no real device is opened; the read-only Raw Input
 hotkey listener is kept). Hidden dev flag `--data-root DIR` puts data, logs and the single-instance
 name under DIR (used by tests).
@@ -102,7 +103,8 @@ def _doctor(root: Path | None, strict: bool, save: bool) -> int:
         ("env001", lambda: doctor.env001_check(lambda: paths.dev_python_ok())),
         ("data folder", paths_check),
         ("settings", settings_check),
-        ("engines", lambda: (doctor.Status.OK, ", ".join(base.names()) + " (seed_vc arrives in slice 2)")),
+        ("engines", lambda: (doctor.Status.OK, ", ".join(base.names()))),
+        ("models", lambda: _models_check(root)),
         (
             "audio devices",
             lambda: doctor.audio_devices_check(lambda: [d.name for d in list_real_mic_candidates(backend)]),
@@ -116,6 +118,15 @@ def _doctor(root: Path | None, strict: bool, save: bool) -> int:
     if save:
         atomic.write_bytes_atomic(paths.logs_dir(root) / "doctor.txt", (text + "\n").encode("utf-8"))
     return EXIT_OK if report.ok else 1
+
+
+def _models_check(root: Path | None) -> tuple[doctor.Status, str]:
+    from trace_vc.infer.engines.seed_vc import loader
+
+    problems = loader.model_problems(paths.models_dir(root))
+    if problems:
+        return doctor.Status.FAIL, f"{loader.MISSING_TEXT} ({problems[0]})"
+    return doctor.Status.OK, f"seed_vc model files present in {paths.models_dir(root)}"
 
 
 def _instance_name(data_root: Path | None) -> str:
@@ -168,9 +179,6 @@ def main(argv: Sequence[str]) -> int:
     if args.doctor:
         offline.install_guard()
         return _doctor(root, args.strict, args.save)
-    if args.engine == "seed_vc" and "seed_vc" not in base.names():
-        print("Seed-VC engine arrives in slice 2; use --engine identity", file=sys.stderr)
-        return EXIT_USAGE
     offline.install_guard()
     if root is None and not paths.dev_python_ok():
         print(

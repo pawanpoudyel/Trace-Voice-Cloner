@@ -18,7 +18,7 @@ Settled decisions live in the design docs and `.scratch/design/ledger.md`. These
 | — | Tests and real devices | **D39:** tests use fake devices only (`NullBackend`, `--fake-audio`), except `tests/hw`; enforced by `tests/structure/test_no_real_devices.py`. | owner, 2026-12-04 |
 | — | uv config location | `pyproject.toml [tool.uv]` + `scripts/env.*` (all inside the repo; uv 0.11 can't use `uv.toml` here). Anything uv itself writes outside the repo is tracked in dev-cleanup.md. | owner, 2026-12-04 |
 | — | Build backend | `uv-build` approved (build-time only). | owner, 2026-12-04 |
-| — | transformers' 44 advisories | Accepted for now; slice 2 vendors the Whisper encoder and drops transformers + ~5 deps. | owner, 2026-12-04 |
+| — | transformers' 44 advisories | Resolved 2026-12-04: the Whisper encoder is vendored (`third_party/whisper_enc`) and transformers and 9 more packages are gone. | owner, 2026-12-04 |
 | — | `identity` fallback until slice 2 | Fine, no warning in the app. | owner, 2026-12-04 |
 | — | Headphones device | **Reversed (D40):** a device dropdown in the window, first option "System default" (follows the Windows default output). Slice 3; settings schema v1→v2 (`headphones` name + host_api, or null), SCHEMA001 migration. | owner, 2026-12-04 |
 | — | Offline strictness | App fully offline; the whole `urllib` package stays banned (NET001). | owner, 2026-12-04 |

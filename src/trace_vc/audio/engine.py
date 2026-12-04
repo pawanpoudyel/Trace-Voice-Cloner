@@ -15,7 +15,7 @@ from trace_vc.audio.rt.headphones import HeadphoneMixer
 from trace_vc.audio.rt.mic import RealMicTap
 from trace_vc.audio.rt.ring import Ring
 from trace_vc.core.roles import DeviceRole
-from trace_vc.core.settings import RealMicRef
+from trace_vc.core.settings import HeadphonesRef, RealMicRef
 from trace_vc.core.types import ClonedClip, CueKind, CueSound, Gain, Hz, Take
 
 FloatArray = npt.NDArray[np.float32]
@@ -28,6 +28,7 @@ class AudioStats:
     headphones_open: bool
     cable_present: bool
     real_mic_name: str | None
+    headphones_name: str | None
     messages: tuple[str, ...]
     ring_underruns: int
     ring_overflows: int
@@ -54,6 +55,8 @@ class AudioEngine:
         self._noted_generation = 0
         self._pending_reopen = False
         self._pending_real_mic: RealMicRef | None = None
+        self._headphones_ref: HeadphonesRef | None = None  # None = System default
+        self._headphones_name: str | None = None
 
     # -- wiring access (app and tests)
     @property
@@ -63,6 +66,10 @@ class AudioEngine:
     @property
     def noted_generation(self) -> int:
         return self._noted_generation
+
+    def set_headphones(self, headphones: HeadphonesRef | None) -> None:
+        """Choose the headphones for the next (re)open: a named output, or None for the System default."""
+        self._headphones_ref = headphones
 
     # -- lifecycle
     def start(self, real_mic: RealMicRef | None) -> None:
@@ -118,12 +125,23 @@ class AudioEngine:
             self._messages.append("real mic not found")
         else:
             self._open(DeviceRole.REAL_MIC, found_real_mic)
-        phones = find(self._backend, DeviceRole.HEADPHONES)
+        phones = self._find_headphones()
+        self._headphones_name = None if phones is None else phones.name
         if phones is None:
             self._messages.append("headphones not found")
         else:
             self._open(DeviceRole.HEADPHONES, phones)
         self._open_virtual_mic(self._gate)
+
+    def _find_headphones(self) -> DeviceInfo | None:
+        """The chosen headphones by name; when they are gone, the System default plus a notice (W8)."""
+        ref = self._headphones_ref
+        if ref is not None:
+            named = find(self._backend, DeviceRole.HEADPHONES, ref.name, ref.host_api)
+            if named is not None:
+                return named
+            self._messages.append(f"Headphones '{ref.name}' not found; using System default")
+        return find(self._backend, DeviceRole.HEADPHONES)
 
     def _open(self, role: DeviceRole, endpoint: DeviceInfo) -> None:
         callback = self._tap.capture if role is DeviceRole.REAL_MIC else self._mixer.render
@@ -207,6 +225,7 @@ class AudioEngine:
             headphones_open=DeviceRole.HEADPHONES in self._streams,
             cable_present=self._cable,
             real_mic_name=self._real_mic_name,
+            headphones_name=self._headphones_name,
             messages=tuple(self._messages),
             ring_underruns=self._ring.underruns,
             ring_overflows=self._ring.overflows,

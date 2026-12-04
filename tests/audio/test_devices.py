@@ -55,3 +55,13 @@ def test_real_mic_falls_back_when_default_input_is_the_cable() -> None:
 
     real_mic = devices.find(CableDefault(FakeClock()), DeviceRole.REAL_MIC)
     assert real_mic is not None and real_mic.name == "Microphone (Fake Real Mic)"
+
+
+def test_headphones_candidates_exclude_the_cable_and_inputs() -> None:
+    from fakes.backend import FakeBackend
+    from fakes.clock import FakeClock
+    from trace_vc.audio.devices import list_headphones_candidates
+
+    backend = FakeBackend(FakeClock())
+    backend.headphones_names = ["Headphones (Fake)", "Speakers (B)"]
+    assert [d.name for d in list_headphones_candidates(backend)] == ["Headphones (Fake)", "Speakers (B)"]

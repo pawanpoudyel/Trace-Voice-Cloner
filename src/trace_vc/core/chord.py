@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import Enum
 
-from trace_vc.core.types import Chord
+from trace_vc.core.types import MAX_CHORD_KEYS, Chord
 
 
 class Edge(Enum):
@@ -48,3 +49,36 @@ class ChordTracker:
         self._held.clear()
         self._active = False
         return Edge.UP if was_active else None
+
+
+ESCAPE_VK = 0x1B
+
+
+@dataclass(frozen=True)
+class Captured:
+    """The end of a capture: the chord the owner pressed, or None when Esc cancelled."""
+
+    chord: Chord | None
+
+
+class ChordCapture:
+    """Capture mode (press the key or combination): remembers the keys seen since the first press and
+    reports them all at once when every key is released. Esc cancels. It keeps only the pressed key
+    codes (at most 4) in memory and returns the chord; it never logs or stores anything else (I7)."""
+
+    def __init__(self) -> None:
+        self._held: set[int] = set()
+        self._seen: set[int] = set()
+
+    def feed(self, vk: int, is_down: bool) -> Captured | None:
+        if is_down:
+            if vk == ESCAPE_VK:
+                return Captured(None)
+            if len(self._seen) < MAX_CHORD_KEYS:
+                self._seen.add(vk)
+                self._held.add(vk)
+            return None
+        self._held.discard(vk)
+        if self._seen and not self._held:
+            return Captured(Chord.from_vks(sorted(self._seen)))
+        return None

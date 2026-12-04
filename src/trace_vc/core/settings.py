@@ -1,4 +1,4 @@
-"""Settings (schema v1): frozen dataclass, validation with clamps, dict conversion."""
+"""Settings (schema v2): frozen dataclass, validation with clamps, dict conversion."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 from trace_vc.core.errors import InvalidChord, InvalidVoiceId, SchemaTooNew, SettingsError
 from trace_vc.core.types import Chord, Gain, Preset, VoiceId, parse_voice_id
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_ENGINE = "seed_vc"
 _ENGINE_RE = re.compile(r"^[a-z0-9_]{1,40}$")
 
@@ -19,6 +19,14 @@ _ENGINE_RE = re.compile(r"^[a-z0-9_]{1,40}$")
 @dataclass(frozen=True)
 class RealMicRef:
     """A real mic identified by name plus host API (PortAudio indices are not stable)."""
+
+    name: str
+    host_api: str
+
+
+@dataclass(frozen=True)
+class HeadphonesRef:
+    """A named headphones output (name plus host API). `Settings.headphones = None` means "System default"."""
 
     name: str
     host_api: str
@@ -39,6 +47,7 @@ class Settings:
     voice_id: VoiceId | None = None
     sounds: bool = True
     engine: str = DEFAULT_ENGINE
+    headphones: HeadphonesRef | None = None  # None = "System default" (follows the Windows default output)
 
 
 DEFAULTS = Settings()
@@ -70,6 +79,11 @@ def _real_mic(raw: object) -> RealMicRef | None:
     if isinstance(name, str) and isinstance(host_api, str) and name and host_api:
         return RealMicRef(name, host_api)
     return None
+
+
+def _headphones(raw: object) -> HeadphonesRef | None:
+    ref = _real_mic(raw)  # same {name, host_api} shape
+    return None if ref is None else HeadphonesRef(ref.name, ref.host_api)
 
 
 def _hotkey(raw: object) -> Chord:
@@ -123,12 +137,14 @@ def validate(raw: Mapping[str, Any]) -> Settings:
         voice_id=_voice_id(raw.get("voice_id")),
         sounds=sounds if isinstance(sounds, bool) else DEFAULTS.sounds,
         engine=engine if isinstance(engine, str) and _ENGINE_RE.fullmatch(engine) else DEFAULT_ENGINE,
+        headphones=_headphones(raw.get("headphones")),
     )
 
 
 def to_dict(settings: Settings) -> dict[str, Any]:
-    """The schema-v1 JSON shape."""
+    """The schema-v2 JSON shape."""
     real_mic = settings.real_mic
+    headphones = settings.headphones
     return {
         "schema_version": SCHEMA_VERSION,
         "real_mic": None if real_mic is None else {"name": real_mic.name, "host_api": real_mic.host_api},
@@ -141,4 +157,7 @@ def to_dict(settings: Settings) -> dict[str, Any]:
         "voice_id": settings.voice_id,
         "sounds": settings.sounds,
         "engine": settings.engine,
+        "headphones": None
+        if headphones is None
+        else {"name": headphones.name, "host_api": headphones.host_api},
     }

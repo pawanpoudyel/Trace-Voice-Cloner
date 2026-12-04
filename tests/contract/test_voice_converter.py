@@ -14,6 +14,7 @@ from trace_vc.core.session import EngineReady, Event
 from trace_vc.core.types import Hz, Mono, Preset, VoiceId
 from trace_vc.infer.engines import base
 from trace_vc.infer.worker import InferenceWorker
+from trace_vc.storage import paths
 
 VOICE = VoiceId("v_0123456789ab")
 RATE = Hz(48000)
@@ -25,9 +26,13 @@ def _take(seconds: float = 2.0) -> Mono:
     return np.asarray(wave, dtype=np.float32)
 
 
-@pytest.mark.parametrize("name", base.names())
+GPU_ENGINES = {"seed_vc"}  # real models: only under `-m gpu` (they load from .models/)
+ENGINES = [pytest.param(n, marks=pytest.mark.gpu) if n in GPU_ENGINES else n for n in base.names()]
+
+
+@pytest.mark.parametrize("name", ENGINES)
 def test_engine_contract(name: str, tmp_path: Path) -> None:
-    engine: Any = base.create(name, tmp_path)
+    engine: Any = base.create(name, paths.models_dir() if name in GPU_ENGINES else tmp_path)
     engine.load()
     engine.load()  # idempotent
     assert engine.load_count == 1
