@@ -1,0 +1,65 @@
+{
+  "classes": {
+    "Gains": {
+      "headphones": [
+        "Gain",
+        "Gain(0.8)"
+      ],
+      "virtual_mic": [
+        "Gain",
+        "Gain(1.0)"
+      ]
+    },
+    "LoadResult": {
+      "notice": [
+        "str | None",
+        "None"
+      ],
+      "settings": [
+        "Settings",
+        null
+      ]
+    },
+    "RealMicRef": {
+      "host_api": [
+        "str",
+        null
+      ],
+      "name": [
+        "str",
+        null
+      ]
+    },
+    "Settings": {
+      "engine": [
+        "str",
+        "DEFAULT_ENGINE"
+      ],
+      "gain": [
+        "Gains",
+        "field(default_factory=Gains)"
+      ],
+      "hotkey": [
+        "Chord",
+        "field(default_factory=lambda: Chord((120,)))"
+      ],
+      "preset": [
+        "Preset",
+        "Preset.LIGHT"
+      ],
+      "real_mic": [
+        "RealMicRef | None",
+        "None"
+      ],
+      "sounds": [
+        "bool",
+        "True"
+      ],
+      "voice_id": [
+        "VoiceId | None",
+        "None"
+      ]
+    }
+  },
+  "schema_version": 1
+}

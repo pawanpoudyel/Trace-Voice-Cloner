@@ -155,3 +155,20 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Design scratch space
+.scratch/
+
+# Dev environment and caches (all dev installs stay inside the repo)
+.venv/
+.cache/
+.models/
+.devdata/
+build/
+dist/
+__pycache__/
+*.pyc
+.hypothesis/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

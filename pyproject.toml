@@ -1,0 +1,88 @@
+[project]
+name = "trace-vc"
+version = "0.1.0"
+description = "Trace Voice Cloner: hold a key, speak, release; the cloned voice goes to the virtual mic."
+readme = "README.md"
+requires-python = "==3.12.*"
+license = "GPL-3.0-only"
+dependencies = [
+    "torch==2.11.0+cu128",
+    "torchaudio==2.11.0+cu128",
+    "numpy==1.26.4",
+    "transformers==4.46.3",
+    "huggingface-hub==0.36.2",
+    "tokenizers==0.20.3",
+    "safetensors==0.8.0",
+    "einops==0.8.0",
+    "munch==4.0.0",
+    "pyyaml==6.0.4",
+    "soxr==1.2.0",
+    "av==19.0.2",
+    "sounddevice==0.5.6",
+]
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+    "import-linter==2.17",
+    "pytest==9.2.0",
+    "hypothesis==6.170.28",
+]
+
+[build-system]
+requires = ["uv_build==0.11.19"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Design 3.1 names uv.toml, but uv ignores [tool.uv] index/override-dependencies when a uv.toml sits next to
+# pyproject.toml, and `sources` cannot live in uv.toml. So everything is here. uv has no python-install-dir key:
+# scripts/env.ps1 / scripts/env.sh export UV_PYTHON_INSTALL_DIR.
+cache-dir = ".cache/uv"
+python-preference = "only-managed"
+# Never auto-download a Python: without UV_PYTHON_INSTALL_DIR it would land in %APPDATA%. Install with
+# `uv python install 3.12.13 --no-registry --no-bin` after sourcing scripts/env.*.
+python-downloads = "never"
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+# torch 2.11.0+cu128 declares setuptools<82 (advisories); the spike proved 84.2.1 works; not needed at runtime.
+override-dependencies = ["setuptools>=84.2.1"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchaudio = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+cache-dir = ".cache/ruff"
+src = ["src", "tests", "scripts"]
+extend-exclude = ["docs", ".scratch"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+cache_dir = ".cache/mypy"
+files = ["src", "tests", "scripts"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["sounddevice", "soxr", "av", "av.*", "munch", "einops", "torchaudio", "torchaudio.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+cache_dir = ".cache/pytest"
+markers = [
+    "gpu: needs the owner's NVIDIA GPU and the real models",
+    "hw: needs real audio hardware (VB-Cable); skips loudly when absent",
+    "installer: needs a built installer / Inno Setup",
+]

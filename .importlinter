@@ -1,0 +1,150 @@
+[importlinter]
+root_packages =
+    trace_vc
+include_external_packages = True
+
+# Design section 4 (G1 LAYER), section 9 (RT001, NET001). Run: uv run --frozen lint-imports
+# Forbidden contracts use allow_indirect_imports because `app` legitimately reaches torch through `infer`.
+
+[importlinter:contract:G1-layers]
+name = G1 LAYER: app and tools above the adapters, adapters above core
+type = layers
+layers =
+    trace_vc.app | trace_vc.tools
+    trace_vc.audio | trace_vc.hotkey | trace_vc.infer | trace_vc.storage | trace_vc.ui | trace_vc.diag
+    trace_vc.core
+
+[importlinter:contract:G1-adapters-independent]
+name = G1 LAYER: adapters are independent of each other
+type = independence
+modules =
+    trace_vc.audio
+    trace_vc.hotkey
+    trace_vc.infer
+    trace_vc.storage
+    trace_vc.ui
+    trace_vc.diag
+
+[importlinter:contract:G1-core-pure]
+name = G1 LAYER: core imports only the stdlib and numpy
+type = forbidden
+source_modules =
+    trace_vc.core
+forbidden_modules =
+    torch
+    torchaudio
+    sounddevice
+    tkinter
+    soxr
+    av
+    transformers
+    huggingface_hub
+    safetensors
+    yaml
+    munch
+    einops
+    ctypes
+    threading
+    queue
+    logging
+    time
+    socket
+allow_indirect_imports = True
+
+[importlinter:contract:G1-torch-only-in-infer]
+name = G1 LAYER: only infer imports torch
+type = forbidden
+source_modules =
+    trace_vc
+forbidden_modules =
+    torch
+    torchaudio
+    transformers
+allow_indirect_imports = True
+ignore_imports =
+    trace_vc.infer.** -> torch
+    trace_vc.infer.** -> torchaudio
+    trace_vc.infer.** -> transformers
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:G1-sounddevice-only-in-backend]
+name = G1 LAYER: only audio.backend imports sounddevice
+type = forbidden
+source_modules =
+    trace_vc
+forbidden_modules =
+    sounddevice
+allow_indirect_imports = True
+ignore_imports =
+    trace_vc.audio.backend -> sounddevice
+
+[importlinter:contract:G1-tkinter-only-in-ui]
+name = G1 LAYER: only ui imports tkinter
+type = forbidden
+source_modules =
+    trace_vc
+forbidden_modules =
+    tkinter
+allow_indirect_imports = True
+ignore_imports =
+    trace_vc.ui.** -> tkinter
+
+[importlinter:contract:G1-ctypes-only-in-hotkey-and-single-instance]
+name = G1 LAYER: only hotkey and app.single_instance use ctypes
+type = forbidden
+source_modules =
+    trace_vc
+forbidden_modules =
+    ctypes
+allow_indirect_imports = True
+ignore_imports =
+    trace_vc.hotkey.** -> ctypes
+    trace_vc.app.single_instance -> ctypes
+
+[importlinter:contract:RT001-rt-imports]
+name = RT001: audio.rt imports only numpy and audio.rt (no logging, threading, queue, time, torch, core)
+type = forbidden
+source_modules =
+    trace_vc.audio.rt
+forbidden_modules =
+    logging
+    threading
+    queue
+    time
+    torch
+    sounddevice
+    tkinter
+    trace_vc.core
+    trace_vc.diag
+    trace_vc.storage
+    trace_vc.hotkey
+    trace_vc.infer
+    trace_vc.ui
+    trace_vc.app
+    trace_vc.tools
+    trace_vc.audio.backend
+    trace_vc.audio.engine
+    trace_vc.audio.devices
+    trace_vc.audio.cues
+allow_indirect_imports = True
+
+# NET001. Import Linter cannot name `urllib.request` (no subpackages of external packages), so all of `urllib`
+# is banned. `socket` is imported by exactly one file, the offline guard, which must import it to patch it.
+[importlinter:contract:NET001-no-network-imports]
+name = NET001: no requests, urllib (incl. urllib.request), httpx, http, socket in trace_vc
+type = forbidden
+source_modules =
+    trace_vc
+forbidden_modules =
+    requests
+    urllib
+    urllib3
+    httpx
+    aiohttp
+    http
+    ftplib
+    smtplib
+    socket
+allow_indirect_imports = True
+ignore_imports =
+    trace_vc.diag.offline -> socket
