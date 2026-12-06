@@ -32,7 +32,7 @@ def test_add_each_accepted_format(tmp_path: Path, ext: str) -> None:
     voice_id = lib.add("Narrator", clip)
     assert lib.list_voices() == [(voice_id, "Narrator")]
     samples, rate = lib.load_reference(voice_id)
-    assert rate == DEFAULT_POLICY.voice_rate and abs(len(samples) / rate - 10.0) < 0.2
+    assert rate == DEFAULT_POLICY.voice_rate and 8.0 < len(samples) / rate <= 10.2  # silences are shortened
     assert np.abs(samples).max() > 0.05
     assert clip.exists()  # the source file is never touched
 
@@ -44,28 +44,37 @@ def test_stereo_is_mixed_to_mono(tmp_path: Path) -> None:
     assert abs(decoded.duration_s - 8.0) < 0.1
 
 
-def test_three_seconds_of_speech_is_rejected_and_nothing_saved(tmp_path: Path) -> None:
+def test_three_seconds_of_speech_is_accepted_with_a_short_clip_note(tmp_path: Path) -> None:
     clip = write_clip(tmp_path / "narrator.mp3", speech_like(3, 44100, 1.0))
     lib = _lib(tmp_path)
-    with pytest.raises(ClipTooShort, match=r"^Clip needs at least 5 seconds of speech$"):
+    voice_id, notes = lib.add_with_notes("Narrator", clip)
+    assert lib.list_voices() == [(voice_id, "Narrator")]
+    assert any(note.startswith("Short clip") for note in notes)
+
+
+def test_half_a_second_of_speech_is_rejected_and_nothing_saved(tmp_path: Path) -> None:
+    clip = write_clip(tmp_path / "narrator.mp3", speech_like(0.5, 44100, 1.0))
+    lib = _lib(tmp_path)
+    with pytest.raises(ClipTooShort, match=r"^Clip needs at least 1 second of speech$"):
         lib.add("Narrator", clip)
     assert lib.list() == []
     assert not (tmp_path / "voices").exists() or list((tmp_path / "voices").iterdir()) == []
 
 
 def test_long_clip_with_little_speech_is_rejected(tmp_path: Path) -> None:
-    samples = np.concatenate([speech_like(3, 44100, 1.0), silence(20)])
+    samples = np.concatenate([speech_like(0.5, 44100, 1.0), silence(20)])
     clip = write_clip(tmp_path / "mostly_silence.wav", samples)
     with pytest.raises(ClipTooShort):
         _lib(tmp_path).add("X", clip)
 
 
-def test_45_second_clip_keeps_the_first_30_seconds(tmp_path: Path) -> None:
+def test_45_second_clip_is_cut_to_its_best_15_seconds(tmp_path: Path) -> None:
     clip = write_clip(tmp_path / "long.flac", speech_like(45, 44100, 1.0))
     lib = _lib(tmp_path)
-    voice_id = lib.add("Long", clip)
+    voice_id, notes = lib.add_with_notes("Long", clip)
     samples, rate = lib.load_reference(voice_id)
-    assert len(samples) == int(DEFAULT_POLICY.voice_max_s * rate)
+    assert 14.0 * rate < len(samples) <= int(DEFAULT_POLICY.voice_target_s * rate)
+    assert any(note.startswith("Used the best") for note in notes)
 
 
 def test_150_mb_file_is_rejected_as_too_large(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,4 +159,4 @@ def test_owner_recording_gets_a_clean_decision(tmp_path: Path) -> None:
     try:
         lib.add("Owner", RECORDING)
     except ClipTooShort as exc:
-        assert str(exc) == "Clip needs at least 5 seconds of speech"
+        assert str(exc) == "Clip needs at least 1 second of speech"

@@ -17,6 +17,7 @@ from time import monotonic
 
 import numpy as np
 
+from trace_vc.core import reference
 from trace_vc.core.errors import ClipTooLarge, ClipTooShort, ClipUnreadable, VoiceAddError
 from trace_vc.core.policy import DEFAULT_POLICY, Policy
 from trace_vc.core.types import Hz, Mono
@@ -25,7 +26,7 @@ _HEADER = struct.Struct("<4sII")
 _MAGIC = b"TVC1"
 MSG_UNREADABLE = "Could not read that audio file"
 MSG_TOO_LARGE = "Clip is too large (100 MB at most)"
-MSG_NO_SPEECH = "Clip needs at least 5 seconds of speech"
+MSG_NO_SPEECH = "Clip needs at least 1 second of speech"
 _CANCEL_POLL_S = 0.05
 
 
@@ -128,15 +129,8 @@ def speech_seconds(samples: Mono, rate: Hz, policy: Policy = DEFAULT_POLICY) -> 
     Frames of `vad_frame_s`; a frame is speech when its RMS exceeds both `vad_floor_dbfs` and the 95th
     percentile frame RMS minus `vad_relative_db`. It cannot tell steady noise from speech (documented limit);
     it does reject silence, near-silence and quiet room noise next to speech."""
-    frame = max(1, round(policy.vad_frame_s * rate))
-    count = len(samples) // frame
-    if count == 0:
-        return 0.0
-    blocks = samples[: count * frame].reshape(count, frame).astype(np.float64)
-    rms = np.sqrt(np.mean(blocks * blocks, axis=1))
-    floor = 10.0 ** (policy.vad_floor_dbfs / 20.0)
-    relative = float(np.percentile(rms, 95)) * 10.0 ** (-policy.vad_relative_db / 20.0)
-    return float(np.count_nonzero(rms > max(floor, relative))) * frame / rate
+    mask, frame = reference.speech_mask(samples, rate, policy)
+    return float(np.count_nonzero(mask)) * frame / rate
 
 
 def require_speech(decoded: Decoded, policy: Policy = DEFAULT_POLICY) -> None:

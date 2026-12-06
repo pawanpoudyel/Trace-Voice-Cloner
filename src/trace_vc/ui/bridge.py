@@ -83,6 +83,7 @@ class VoiceAdded(Command):
 
     voice_id: VoiceId
     name: str
+    notes: tuple[str, ...] = ()  # plain-language remarks about the clip (short, noisy, distorted, trimmed)
 
 
 @dataclass(frozen=True)

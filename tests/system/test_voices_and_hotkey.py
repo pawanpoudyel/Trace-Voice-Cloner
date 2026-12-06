@@ -79,12 +79,12 @@ def test_add_voice_saves_selects_and_reports(tmp_path: Path) -> None:
     rig.shutdown()
 
 
-def test_acceptance_8_short_clip_rejected_with_exact_message(tmp_path: Path) -> None:
+def test_acceptance_8_clip_without_speech_rejected_with_exact_message(tmp_path: Path) -> None:
     rig = make_rig(tmp_path)
-    _add(rig, "Narrator", _clip(tmp_path, "narrator.mp3", 3.0))
+    _add(rig, "Narrator", _clip(tmp_path, "narrator.mp3", 0.5))
     rig.ui.pump()
-    assert rig.ui.errors == ["Clip needs at least 5 seconds of speech"]
-    assert rig.ui.status == "Clip needs at least 5 seconds of speech"
+    assert rig.ui.errors == ["Clip needs at least 1 second of speech"]
+    assert rig.ui.status == "Clip needs at least 1 second of speech"
     assert rig.app.controller.voices.list_voices() == []
     assert rig.app.controller.settings.voice_id is None
     rig.shutdown()
@@ -159,14 +159,14 @@ def test_adding_a_voice_shows_progress_then_the_result_without_blocking(
     rig = make_rig(tmp_path)
     started = threading.Event()
     release_add = threading.Event()
-    real_add = rig.app.controller.voices.add
+    real_add = rig.app.controller.voices.add_with_notes
 
-    def slow_add(name: str, path: Path) -> VoiceId:
+    def slow_add(name: str, path: Path) -> tuple[VoiceId, tuple[str, ...]]:
         started.set()
         assert release_add.wait(5.0)
         return real_add(name, path)
 
-    monkeypatch.setattr(rig.app.controller.voices, "add", slow_add)
+    monkeypatch.setattr(rig.app.controller.voices, "add_with_notes", slow_add)
     try:
         rig.command(AddVoice(" Narrator ", _clip(tmp_path)))
         assert started.wait(5.0)

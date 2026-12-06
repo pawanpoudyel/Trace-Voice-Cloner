@@ -15,8 +15,12 @@ class Policy:
     min_hold_s: float = 0.3
     press_while_converting: Literal["ignore"] = "ignore"
     press_while_playing: Literal["queue"] = "queue"
-    voice_min_speech_s: float = 5.0
-    voice_max_s: float = 30.0
+    voice_min_speech_s: float = (
+        1.0  # below this there is nothing to clone (refused); less than good_speech warns
+    )
+    voice_good_speech_s: float = 10.0
+    voice_target_s: float = 15.0  # a longer clip is cut to its most speech-dense stretch of this length
+    voice_max_s: float = 120.0  # decoded and searched for that stretch
     voice_max_bytes: int = 100_000_000
     accepted_exts: tuple[str, ...] = (".wav", ".mp3", ".flac", ".m4a", ".ogg")
     voice_name_max_chars: int = 40

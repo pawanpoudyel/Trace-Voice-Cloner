@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from trace_vc.core import reference
 from trace_vc.core.errors import BadVoiceName, InvalidVoiceId
 from trace_vc.core.policy import DEFAULT_POLICY, Policy
 from trace_vc.core.types import Hz, Mono, VoiceId, parse_voice_id
@@ -134,13 +135,21 @@ class VoiceLibrary:
         return voice_id
 
     def add(self, name: str, path: Path) -> VoiceId:
-        """W5: validate the name, decode `path` safely (child process), require 5 s of speech, store.
+        """`add_with_notes` without the notes."""
+        return self.add_with_notes(name, path)[0]
 
-        Raises a `VoiceAddError` subclass whose text is the message for the window; nothing is saved then."""
+    def add_with_notes(self, name: str, path: Path) -> tuple[VoiceId, tuple[str, ...]]:
+        """W5: validate the name, decode `path` safely (child process), require 1 s of speech, clean, store.
+
+        The stored reference is the cleaned clip (`core.reference`); the notes tell the owner about a short,
+        noisy or distorted clip. Raises a `VoiceAddError` subclass whose text is the message for the window;
+        nothing is saved then."""
         clean = self.check_name(name)
         decoded = decode.decode_reference(path, self._policy, cancelled=self._add_cancelled)
         decode.require_speech(decoded, self._policy)
-        return self.add_decoded(clean, decoded.samples, decoded.rate, path.suffix.lower())
+        prepared = reference.prepare_reference(decoded.samples, decoded.rate, self._policy)
+        voice_id = self.add_decoded(clean, prepared.samples, decoded.rate, path.suffix.lower())
+        return voice_id, prepared.notes
 
     def remove(self, voice_id: VoiceId) -> None:
         atomic.remove_voice_dir(self._dir(voice_id), self._root)

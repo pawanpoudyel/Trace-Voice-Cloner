@@ -108,9 +108,9 @@ def test_voice_add_remove_confirm_and_cancel() -> None:
     assert len(sent) == 3
     shown: list[str] = []
     window.show_error = shown.append
-    bridge.post(ErrorUpdate("Clip needs at least 5 seconds of speech"))
+    bridge.post(ErrorUpdate("Clip needs at least 1 second of speech"))
     window.pump_once()
-    assert shown == ["Clip needs at least 5 seconds of speech"]
+    assert shown == ["Clip needs at least 1 second of speech"]
     root.destroy()
 
 

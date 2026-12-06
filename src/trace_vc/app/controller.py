@@ -247,7 +247,7 @@ class Controller:
 
         def work() -> None:
             try:
-                voice_id = self.voices.add(command.name, command.path)
+                voice_id, notes = self.voices.add_with_notes(command.name, command.path)
             except VoiceAddError as exc:
                 log.event("voice_add_failed", reason=type(exc).__name__)
                 self.command(bridge.VoiceAddFailed(str(exc)))
@@ -255,7 +255,7 @@ class Controller:
                 log.event("voice_add_failed", reason=type(exc).__name__)
                 self.command(bridge.VoiceAddFailed("The clip could not be added"))
             else:
-                self.command(bridge.VoiceAdded(voice_id, command.name.strip()))
+                self.command(bridge.VoiceAdded(voice_id, command.name.strip(), notes))
 
         self._spawn("voice-add", work)
 
@@ -268,6 +268,8 @@ class Controller:
             self._apply(dataclasses.replace(self.settings, voice_id=command.voice_id))
         self.ui.post(dataclasses.replace(update, selected=self.settings.voice_id))
         self._post_tuning()
+        if command.notes:
+            self.ui.post_notice(" ".join(command.notes))
 
     def _voice_add_failed(self, command: bridge.VoiceAddFailed) -> None:
         self.adding_voice = False

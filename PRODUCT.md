@@ -73,7 +73,7 @@ Real-mic dropdown · Voice dropdown with **Add…** and **Remove** · **Set hotk
   3. While the key stays held, the virtual mic carries the clip, then silence. The real mic stays muted until the key is released *and* nothing is converting or playing.
 
 ### W5 — Add, select, remove a voice
-- **Add…** opens a file picker (WAV, MP3, FLAC, M4A, OGG; at most 100 MB). The file is decoded safely, needs at least 5 s of speech, and the first 30 s are kept. The owner names it; it is saved in `data\voices\` and becomes selectable.
+- **Add…** opens a file picker (WAV, MP3, FLAC, M4A, OGG; at most 100 MB). The file is decoded safely (up to 120 s) and needs at least 1 s of speech. The app cleans it automatically: rumble removed, long silences shortened, level evened out, edges faded, and a longer clip is cut to its most speech-dense 15 s. Plain-language notes appear for a clip under 10 s of speech, background noise or distortion. Any length is accepted. The owner names it; it is saved in `data\voices\` and becomes selectable.
 - **Remove** asks for confirmation, then deletes the voice's files and forgets its tuning. Removing the selected voice clears the selection.
 - **Failures:** unreadable, too short or too large → message, nothing saved.
 
@@ -107,7 +107,7 @@ Real-mic dropdown · Voice dropdown with **Add…** and **Remove** · **Set hotk
 5. Given a clip is playing, when the owner presses and holds the hotkey for 4 s and releases, then the first clip plays to its end, the second clip plays right after it, and the real mic never reaches the virtual mic in between.
 6. Given Mic = 40 % and Headphones = 80 %, when a clip plays, then the virtual-mic copy is 0.4× and the headphone copy 0.8× the normalised clip amplitude.
 7. Given a 0.2 s tap, then nothing plays and passthrough continues.
-8. Given "narrator.mp3" with 3 s of speech, when added, then it is rejected with "Clip needs at least 5 seconds of speech". Given a 45 s clip, then it is saved and only the first 30 s are used. Given a 150 MB file, then it is rejected as too large.
+8. Given "narrator.mp3" with 0.5 s of speech, when added, then it is rejected with "Clip needs at least 1 second of speech". Given 3 s of speech, then it is saved with a "Short clip" note. Given a 45 s clip, then it is saved and cut to its best 15 s. Given a 150 MB file, then it is rejected as too large.
 9. Given three saved voices, when the next version is installed over this one, then all three voices and the settings are present.
 10. Given a corrupt `settings.json`, when the app starts, then defaults load, the bad file is kept as `settings.json.bak-<time>`, and one line explains it.
 11. Given the window is closed, then within 5 s no app process remains and its GPU memory is released.
