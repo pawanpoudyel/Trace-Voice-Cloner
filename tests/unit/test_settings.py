@@ -10,7 +10,7 @@ from trace_vc.core.types import Chord, Preset, VoiceId
 
 FULL: dict[str, Any] = {
     "schema_version": 3,
-    "real_mic": {"name": "Microphone (FDUCE SL40 Audio Device)", "host_api": "Windows WASAPI"},
+    "real_mic": {"name": "Microphone (USB Audio Device)", "host_api": "Windows WASAPI"},
     "hotkey": {"vks": [120]},
     "preset": "light",
     "gain": {"virtual_mic": 1.0, "headphones": 0.8},
@@ -32,7 +32,7 @@ def test_defaults() -> None:
 
 def test_round_trip() -> None:
     s = validate(FULL)
-    assert s.real_mic == RealMicRef("Microphone (FDUCE SL40 Audio Device)", "Windows WASAPI")
+    assert s.real_mic == RealMicRef("Microphone (USB Audio Device)", "Windows WASAPI")
     assert s.voice_id == VoiceId("v_3f9a1c2e7b41")
     assert to_dict(s) == FULL
     assert validate(to_dict(DEFAULTS)) == DEFAULTS

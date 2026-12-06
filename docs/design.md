@@ -1,6 +1,6 @@
 # Trace Voice Cloner — Design
 
-What and for whom: [PRODUCT.md](../PRODUCT.md). Terms: [GLOSSARY.md](../GLOSSARY.md). Decisions: [docs/decisions/](decisions/). Open items: [open-questions.md](open-questions.md). Dev-machine cleanup list: [dev-cleanup.md](dev-cleanup.md).
+What and for whom: [PRODUCT.md](../PRODUCT.md). Terms: [GLOSSARY.md](../GLOSSARY.md). Decisions: [docs/decisions/](decisions/).
 
 > The repository includes the tier A app, VB-Cable hardware tests, the Seed-VC engine and model fetcher, and the slice 3 voice library and settings UI. Slice 4 adds real-engine end-to-end hardware tests. Slice 5 adds a portable preview, release build script and installer tests. Release compilation and installer verification require the pinned tools. Spike measurements are recorded below and in the owner's local `.scratch/spikes/` directory.
 
@@ -57,7 +57,7 @@ The owner's rule: development installs never land outside the repo.
 - First-time setup: source the env script, `uv python install 3.12.13 --no-registry --no-bin`, `uv sync --frozen`.
 - Model weights for dev live in `.models/`, fetched by `scripts/fetch_assets.py` and checked against `assets.lock.toml` and `models/manifest.toml`.
 - Dev user data lives in `.devdata/`, the dev equivalent of `data\`, chosen by `storage/paths.py` when not installed.
-- All of these are gitignored. Anything that must live outside the repo goes in [dev-cleanup.md](dev-cleanup.md) the moment it is created.
+- All of these are gitignored.
 
 ### 3.2 Commands (names fixed by `/design-to-repo`)
 ```
@@ -219,7 +219,7 @@ The 10 s latency budgets apply at preset defaults. Increasing Steps or lengtheni
 **settings.json (schema v3; v1 had no `headphones` (`SETTINGS_MIGRATIONS[1]`), v2 had no `tuning` (`SETTINGS_MIGRATIONS[2]`)):**
 ```json
 {"schema_version": 3,
- "real_mic": {"name": "Microphone (FDUCE SL40 Audio Device)", "host_api": "Windows WASAPI"},
+ "real_mic": {"name": "Microphone (USB Audio Device)", "host_api": "Windows WASAPI"},
  "hotkey": {"vks": [120]}, "preset": "light",
  "gain": {"virtual_mic": 1.0, "headphones": 0.8},
  "voice_id": "v_3f9a1c2e7b41", "sounds": true, "engine": "seed_vc",
@@ -312,7 +312,7 @@ The 10 s latency budgets apply at preset defaults. Increasing Steps or lengtheni
 Trace-Voice-Cloner/
 ├─ AGENTS.md  CLAUDE.md  README.md  PRODUCT.md  GLOSSARY.md  LICENSE (GPL-3.0)  DEPENDENCIES.md
 ├─ pyproject.toml  uv.lock  assets.lock.toml  .editorconfig  .gitignore
-├─ docs/  design.md  open-questions.md  dev-cleanup.md  RULES.md  MAINTAINING.md  decisions/
+├─ docs/  design.md  RULES.md  MAINTAINING.md  decisions/
 ├─ src/trace_vc/
 │  ├─ __main__.py
 │  ├─ core/     roles.py types.py settings.py policy.py session.py chord.py ports.py errors.py
@@ -431,10 +431,10 @@ Each check prints `ID file:line message → docs/RULES.md#ID`.
 
 ## 11. Spike results that shaped this design
 
-| Spike | Command (in `.scratch/spikes/`) | Result |
+| Spike | Command | Result |
 |---|---|---|
 | torch on sm_120 | `torch-sm120`: cu128 install + matmul | 2.11.0+cu128; sm_120 in the arch list; 15.4 TFLOPS fp16 ✅ |
-| Devices | `audio/devs.py` | WASAPI sees "Microphone (FDUCE SL40 Audio Device)" and "Headphones (FDUCE SL40 Audio Device)" at 48 kHz ✅ |
+| Devices | `audio/devs.py` | WASAPI sees "Microphone (USB Audio Device)" and "Headphones (USB Audio Device)" at 48 kHz ✅ |
 | Seed-VC speed and VRAM | `seedvc/bench.py 0 4,10,30` | 10 s take: 4 steps 1.06 s, 10 steps 1.36 s, 30 steps 2.76 s; 1.45 GiB peak; cached load 8.3 s ✅ |
 | Seed-VC 44 kHz (rejected for v1) | `seedvc/bench.py 1 10,30` | 10 s take: 2.71 s / 5.23 s; 2.31 GiB; +1.5 GB of weights |
 | Dependencies | seedvc run | Needs only DAC `VectorQuantize`/`WNConv1d` (vendored); matplotlib import removed; torchaudio.save needs torchcodec (not used) |
@@ -444,7 +444,6 @@ Each check prints `ID file:line message → docs/RULES.md#ID`.
 | Python 3.12, librosa removal, offline, safetensors, size, Raw Input under load | `py312/` | see §11.1 (unattended run, 2026-12-04) |
 
 ### 11.1 Unattended spikes (Python 3.12 stack)
-Source: `.scratch/spikes/py312/RESULT.md` (includes the package vetting table and `requirements.lock`).
 - **S1 Python 3.12.13 stack** ✅: 10 s take: 10 steps 1.39 s, 30 steps 2.58 s, ~1.45 GiB (same as 3.11 within 5 %). Pins: setuptools 84.2.1 (81.0.0 had advisories). Advisories accepted: torch 2.11 CVE-2025-3000 (`torch.jit.script`, never called); transformers 4.46.3 (44, none on our encoder-only/local-weights path) — follow-up: vendor the Whisper encoder to drop transformers + ~5 deps.
 - **S2 librosa and scipy removed** ✅: 30-line numpy slaney-mel port + PyAV decode + soxr resample reproduce librosa exactly (diff 0; converted output identical at fixed seed). scipy only reached via a guarded transformers import; hidden → output unchanged. MP3/M4A decode not yet exercised (WAV only).
 - **S3 offline** ✅: socket guard + open-audit: zero network attempts, no files outside allowed dirs; explicit local-path loading, output identical. Manifest = 8 files (Seed-VC config + DiT, CAMPPlus, BigVGAN ×2, Whisper ×3).
@@ -456,7 +455,7 @@ Source: `.scratch/spikes/py312/RESULT.md` (includes the package vetting table an
 ### 11.2 Not yet run (need packaging, the owner, or a reboot; slice 1 / 5)
 - R5 installer size (real ISCC)
 - R6 VB-Cable silent install flags and reboot need: detection is done (`has_cable`, `cable_present` agree with Windows); the flags need a reinstall with admin, slice 5 with the owner
-- R7 **done (2026-12-04, `.scratch/spikes/r7_hw/RESULT.md`)**: end-to-end passthrough 85-105 ms (almost all WASAPI shared mode + VB-Cable; our tap/ring/gate add under one block), press-edge leak window up to ~16 ms after press + output latency (one block + callback phase), killed mid-hold silent, drift 0 trims in 75 s on the owner's FDUCE mic
+- R7 **done (2026-12-04)**: end-to-end passthrough 85-105 ms (almost all WASAPI shared mode + VB-Cable; our tap/ring/gate add under one block), press-edge leak window up to ~16 ms after press + output latency (one block + callback phase), killed mid-hold silent, drift 0 trims in 75 s on the owner's USB mic
 - R9 default-output following: **not run**, needs the owner (it changes Windows defaults)
 - R10 Tk + pythonw + DPI from the PBS runtime
 - Raw Input when an **elevated** window is in front (expected to be blocked; the README covers it)

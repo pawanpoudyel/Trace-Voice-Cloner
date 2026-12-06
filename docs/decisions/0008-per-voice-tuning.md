@@ -10,4 +10,4 @@ The window queues a voice-specific command when a slider is released. The contro
 
 The 30 s cap applies to the take. At 0.70× speed the cloned clip can last about 43 s, with the gate closed through playback. The preset latency budgets apply at defaults.
 
-Pitch is applied to the cloned clip after conversion, not to the take. Shifting the take before conversion barely moved the output on the GPU (requested -6 st measured +1.22 st; requested +6 st measured +0.15 st), because the model is f0-free and takes pitch from the reference voice. Shifting the clip measured within 0.4 st of the request at -12, -6, -3, +3, +6 and +12. See [the R1 question](../open-questions.md).
+Pitch is applied to the cloned clip after conversion, not to the take. Shifting the take before conversion barely moved the output on the GPU (requested -6 st measured +1.22 st; requested +6 st measured +0.15 st), because the model is f0-free and takes pitch from the reference voice. Shifting the clip measured within 0.4 st of the request at -12, -6, -3, +3, +6 and +12. 

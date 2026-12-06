@@ -14,7 +14,7 @@
        Authenticode signature from VB-Audio (Vincent Burel). Stops on any mismatch.
     3. Starts ONLY that setup program elevated (one UAC prompt). In its window, click "Install Driver".
        No restore point, no other admin action.
-    4. Writes INSTALL_LOG.txt next to the pack and adds the driver to docs\dev-cleanup.md ("Installed" table).
+    4. Writes INSTALL_LOG.txt next to the pack.
     5. VB-Audio says: reboot after installation. After rebooting, run with -Verify.
 
   The pack folder is also how you REMOVE the driver later: run VBCABLE_Setup_x64.exe as administrator,
@@ -37,7 +37,6 @@ $Zip = Join-Path $Dir 'VBCABLE_Driver_Pack46.zip'
 $Unpacked = Join-Path $Dir 'pack46'
 $Setup = Join-Path $Unpacked 'VBCABLE_Setup_x64.exe'
 $Log = Join-Path $Dir 'INSTALL_LOG.txt'
-$Cleanup = Join-Path $Repo 'docs\dev-cleanup.md'
 
 function Write-Step([string]$Text) { Write-Host "==> $Text" -ForegroundColor Cyan }
 function Stop-With([string]$Text) { Write-Host "STOPPED: $Text" -ForegroundColor Red; exit 1 }
@@ -109,18 +108,6 @@ if ($TrySilent) { $params.ArgumentList = @('-i', '-h') }
 try { $proc = Start-Process @params } catch { Add-LogLine 'UAC declined or setup failed to start'; Stop-With 'admin prompt declined; nothing was installed.' }
 Add-LogLine "setup exit code $($proc.ExitCode) (silent=$TrySilent)"
 Write-Host "Setup finished with exit code $($proc.ExitCode)."
-
-$row = "| VB-Audio Virtual Cable driver (Pack46) | Windows driver store (devices ""CABLE Input"" / ""CABLE Output"") | the app's virtual mic (slice 1) | Run ``.scratch\tools\vbcable\pack46\VBCABLE_Setup_x64.exe`` as administrator -> **Remove Driver** -> reboot | $((Get-Date).ToString('yyyy-MM-dd')) |"
-$lines = [System.Collections.Generic.List[string]](Get-Content -Path $Cleanup -Encoding UTF8)
-$plannedAt = $lines.FindIndex([Predicate[string]] { param($l) $l -like '## Planned*' })
-$installedPart = if ($plannedAt -ge 0) { $lines.GetRange(0, $plannedAt) } else { $lines }
-if (-not ($installedPart | Where-Object { $_ -like '| VB-Audio Virtual Cable driver (Pack46)*' })) {
-    $at = if ($plannedAt -ge 0) { $plannedAt } else { $lines.Count }
-    while ($at -gt 0 -and $lines[$at - 1].Trim() -eq '') { $at-- }
-    $lines.Insert($at, $row)
-    [IO.File]::WriteAllLines($Cleanup, $lines, (New-Object Text.UTF8Encoding($false)))
-    Write-Host 'Added the driver to docs\dev-cleanup.md.'
-}
 
 Write-Host ''
 Write-Host 'NEXT: reboot Windows (VB-Audio requires it), then run:' -ForegroundColor Green

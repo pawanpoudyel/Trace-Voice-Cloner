@@ -1,6 +1,6 @@
 # Trace Voice Cloner — Product
 
-How it is built: [docs/design.md](docs/design.md). Terms: [GLOSSARY.md](GLOSSARY.md). Every decision and who made it: `.scratch/design/ledger.md` (local, gitignored).
+How it is built: [docs/design.md](docs/design.md). Terms: [GLOSSARY.md](GLOSSARY.md).
 
 ## User and outcome
 

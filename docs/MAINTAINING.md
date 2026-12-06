@@ -9,7 +9,6 @@ Procedures for the owner and agents. Rules live in [AGENTS.md](../AGENTS.md); gu
 3. Vet: `uv run --frozen python scripts/vet_deps.py <file>` (stdlib only, needs network; queries PyPI for licence, maintainer and the pin's release date, and osv.dev for advisories on the exact version). Reject unknown maintainers, a missing licence or open advisories without owner sign-off.
 4. Add the rows to [DEPENDENCIES.md](../DEPENDENCIES.md) (DEP001 compares `uv export` names to that table; LICENSE001 wants an SPDX id).
 5. Lock with `uv lock` (the one time it is allowed; only one agent at a time), then `uv sync --frozen`, then run check.
-6. Anything installed outside the repo goes in [dev-cleanup.md](dev-cleanup.md).
 
 ## Bump torch
 
@@ -26,10 +25,6 @@ SCHEMA001 blocks a shape change without all three: a `schema_version` bump, a `S
 ## Vendor third-party code (slice 2)
 
 Code goes in `third_party/<name>/` with its licence and a `VENDORED.md` listing the upstream commit, each file's sha256 and a patch table. Any edit to a vendored file needs a patch row, or VENDOR001 fails. Weights are listed in `models/manifest.toml` (path, sha256, bytes, licence, source URL).
-
-## Update dev-cleanup.md
-
-Whenever something is created outside the repo (an installer, a registry entry, a cache), add a row with what, where and how to remove it. When it is removed, tick or delete the row.
 
 ## Portable preview
 

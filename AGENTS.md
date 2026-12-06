@@ -6,7 +6,7 @@ Slices 0–4 cover the app, Seed-VC, the voice library and settings, and the rea
 
 ## Setup (once, then every shell)
 
-Prerequisites: Windows 11 x64, `uv` on PATH, Git Bash or PowerShell. `.scratch/` is the owner's local, gitignored design/spike folder (not in a clone): treat references to it as owner-machine only.
+Prerequisites: Windows 11 x64, `uv` on PATH, Git Bash or PowerShell.
 
 From the repo root, use `source scripts/env.sh && uv ...` in Git Bash for every uv command. `&&` prevents uv from starting after a failed environment setup. An unconfigured uv invocation can rebuild `.venv` on Python outside the repo and fail ENV001.
 - First time only (skip if `.venv/` and `.cache/python/` exist): `source scripts/env.sh && uv python install 3.12.13 --no-registry --no-bin`, then `source scripts/env.sh && uv sync --frozen`.
@@ -53,14 +53,13 @@ The `identity` and `fake` engines can run without GPU or VB-Cable. When the cabl
 
 ## Owner's standing rules
 
-- Installs stay in the repo: gitignored `.cache/` (uv, python, hf, torch, cuda), `.venv`, `.models/`, `.devdata/`. Anything that lands outside gets a row in [docs/dev-cleanup.md](docs/dev-cleanup.md) at once.
+- Installs stay in the repo: gitignored `.cache/` (uv, python, hf, torch, cuda), `.venv`, `.models/`, `.devdata/`. Report anything that lands outside the repo.
 - Dependencies are vetted and pinned (PyPI, and `download.pytorch.org/whl/cu128` for torch/torchaudio). A new one needs the owner's approval, a `DEPENDENCIES.md` row and DEP001 green. Stop and ask; prefer stdlib.
 - No admin actions, driver installs, restore points or registry writes. VB-Cable is installed by the owner (slice 1).
 - A permission block is final: report the exact command and reason; use no workaround.
 - Commit and push only when the owner asks.
 - Models run in fp16 (owner decision 2026-12-04).
 - `.scratch/Recording.m4a` is the owner's voice: optional tests only (skip when missing), never committed. Fixtures are synthetic, written to `tmp_path`.
-- Rows already in dev-cleanup.md are the owner's to clean: do not delete those caches yourself.
 - Dependency allowlist: [DEPENDENCIES.md](DEPENDENCIES.md); Python 3.12 stdlib (e.g. `tomllib`) is always preferred.
 
 ## Invariants (full text: PRODUCT.md)
@@ -93,6 +92,6 @@ Use [GLOSSARY.md](GLOSSARY.md) terms in code and prose: `real_mic`, `virtual_mic
 1. `scripts/check.py` is green.
 2. New behaviour has a table row or a test that fails without it.
 3. Docs match: design, RULES, glossary, ADR for a decision worth recording.
-4. No new dependency, no files outside the repo; a row in dev-cleanup if there were.
+4. No new dependency, no files outside the repo.
 
 Maintenance procedures (torch bump, dependency, schema, vendoring, release): [docs/MAINTAINING.md](docs/MAINTAINING.md).
