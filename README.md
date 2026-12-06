@@ -2,7 +2,12 @@
 
 Hold a hotkey, say a line, release. Your friends hear the same line in a chosen target voice through the virtual microphone. You hear it in your headphones too. At Light defaults, playback starts in about 1.5 s for a 10 s take. While the key is held, and while a clip converts or plays, your real voice never reaches the virtual mic.
 
-**Only clone voices you have permission to use.**
+> [!WARNING]
+> **DO NOT CLONE ANYONE'S VOICE WITHOUT THEIR PERMISSION.**
+>
+> **FOR EDUCATIONAL PURPOSES ONLY.**
+>
+> Only use a voice you own or have the speaker's clear permission to use. Do not use this software to impersonate, deceive, defraud, harass or mislead anyone. In many places, using someone's voice without consent breaks the law. You alone are responsible for how you use this software.
 
 ## Status
 
