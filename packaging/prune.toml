@@ -1,4 +1,4 @@
-# Each pattern removes build-time material, never runtime libraries or CUDA DLLs.
+# Each pattern removes build-time material or a CUDA library this app never loads (below).
 [[rule]]
 pattern = "**/__pycache__"
 reason = "Python bytecode caches are regenerated"
@@ -14,3 +14,15 @@ reason = "C++ headers are not needed at runtime"
 [[rule]]
 pattern = "**/*.lib"
 reason = "Static import libraries are not needed at runtime"
+[[rule]]
+pattern = "**/torch/lib/cudnn_adv64_9.dll"
+reason = "cuDNN RNN, attention and CTC kernels; the app uses convolution and PyTorch attention only"
+[[rule]]
+pattern = "**/torch/lib/cusolvermg64_11.dll"
+reason = "Multi-GPU dense solver; the app uses one GPU and no linear solvers"
+[[rule]]
+pattern = "**/torch/lib/nvrtc64_120_0.alt.dll"
+reason = "Fallback copy of nvrtc64_120_0.dll, which stays"
+[[rule]]
+pattern = "**/torch/lib/nvperf_host.dll"
+reason = "CUDA profiler library"
