@@ -63,7 +63,7 @@ class GatedEngine:
     def prepare_voice(self, voice_id: VoiceId, reference: Mono, rate: Hz) -> None:
         pass
 
-    def convert(self, take: Mono, rate: Hz, voice_id: VoiceId, preset: Preset) -> Mono:
+    def convert(self, take: Mono, rate: Hz, voice_id: VoiceId, preset: Preset, params: object = None) -> Mono:
         self.RELEASE.wait(timeout=10.0)
         return np.array(take, dtype=np.float32)
 
@@ -177,9 +177,13 @@ def make_rig(
     listeners[0].keyboard = keyboard
     rig = Rig(app, backend, clock, keyboard, holder[0])
     if start:
-        app.start(drive_controller=False)
-        if wait_ready:
-            rig.wait_status("Ready")
+        try:
+            app.start(drive_controller=False)
+            if wait_ready:
+                rig.wait_status("Ready")
+        except BaseException:
+            app.shutdown(timeout_s=5.0)  # a failed setup must not leak the app's threads (I6)
+            raise
     return rig
 
 

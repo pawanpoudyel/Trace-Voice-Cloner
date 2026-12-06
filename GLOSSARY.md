@@ -56,6 +56,17 @@ _Avoid_: model (a model is the engine's weight file), backend (that is the audio
 Light (10 diffusion steps, faster) or Quality (30 steps, more faithful). Same model and GPU memory for both.
 _Avoid_: mode, quality level, profile
 
+| Term | Meaning | Code name | Avoid |
+|---|---|---|---|
+| **Voice tuning** | Four overrides and an effects switch saved per target voice. | `VoiceTuning`, `settings.tuning` | profile, voice settings |
+| **Override** | A saved tuning value. `None` uses the preset default. | `VoiceTuning.similarity` and other tuning fields | custom value |
+| **Effective value** | The value used for a conversion, resolved from the override, preset and effects switch. | `effective_values(...)`, `effective_of(...)` | current value |
+| **Similarity** | Guidance rate controlling how strongly the cloned clip follows the target voice. | `similarity` | strength, cfg in UI |
+| **Steps** | Number of diffusion steps used for conversion. | `steps` | quality, iterations |
+| **Pitch** | Semitone shift applied to the cloned clip after conversion. | `pitch_semitones` | key, tone |
+| **Speed** | Length factor. Values above 1.00× produce a shorter cloned clip. | `speed` | tempo, rate |
+| **Use pitch and speed** | Per-voice switch that enables the saved pitch and speed values. When off, the engine uses neutral pitch and speed. | `effects_enabled` | bypass, FX |
+
 **Press generation**:
 A counter the gate bumps on every `close()`. The open that follows a press is honoured only while its token equals the newest generation, so a late open can never reopen the gate during a new press. See ADR 0007.
 _Avoid_: press id, epoch, sequence number

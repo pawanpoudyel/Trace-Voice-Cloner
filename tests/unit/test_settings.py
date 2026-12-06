@@ -9,7 +9,7 @@ from trace_vc.core.settings import DEFAULTS, RealMicRef, Settings, to_dict, vali
 from trace_vc.core.types import Chord, Preset, VoiceId
 
 FULL: dict[str, Any] = {
-    "schema_version": 2,
+    "schema_version": 3,
     "real_mic": {"name": "Microphone (FDUCE SL40 Audio Device)", "host_api": "Windows WASAPI"},
     "hotkey": {"vks": [120]},
     "preset": "light",
@@ -18,11 +18,12 @@ FULL: dict[str, Any] = {
     "sounds": True,
     "engine": "seed_vc",
     "headphones": None,
+    "tuning": {},
 }
 
 
 def test_defaults() -> None:
-    s = validate({"schema_version": 2})
+    s = validate({"schema_version": 3})
     assert s == DEFAULTS
     assert s.real_mic is None and s.hotkey.vks == (120,) and s.preset is Preset.LIGHT
     assert (s.gain.virtual_mic, s.gain.headphones) == (1.0, 0.8)
@@ -73,7 +74,7 @@ def test_quality_preset_and_sounds_off() -> None:
 
 def test_schema_versions() -> None:
     with pytest.raises(SchemaTooNew):
-        validate({"schema_version": 3})
+        validate({"schema_version": 4})
     for bad in ({}, {"schema_version": "1"}, {"schema_version": True}, {"schema_version": 0}):
         with pytest.raises(SettingsError):
             validate(bad)

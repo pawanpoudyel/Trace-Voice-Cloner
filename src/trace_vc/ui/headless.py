@@ -11,6 +11,7 @@ from trace_vc.ui.bridge import (
     HotkeyUpdate,
     NoticeUpdate,
     StatusUpdate,
+    TuningUpdate,
     UiBridge,
     VoicesUpdate,
 )
@@ -25,6 +26,7 @@ class HeadlessUi:
         self.errors: list[str] = []
         self.voices: tuple[tuple[VoiceId, str], ...] = ()  # what the Voice dropdown would list
         self.selected_voice: VoiceId | None = None
+        self.tuning: TuningUpdate | None = None
         self.hotkey_updates: list[HotkeyUpdate] = []
 
     def pump(self) -> None:
@@ -38,6 +40,8 @@ class HeadlessUi:
                 self.errors.append(update.text)
             elif isinstance(update, VoicesUpdate):
                 self.voices, self.selected_voice = update.voices, update.selected
+            elif isinstance(update, TuningUpdate):
+                self.tuning = update
             elif isinstance(update, HotkeyUpdate):
                 self.hotkey_updates.append(update)
 

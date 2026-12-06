@@ -1,0 +1,105 @@
+{
+  "classes": {
+    "Gains": {
+      "headphones": [
+        "Gain",
+        "Gain(0.8)"
+      ],
+      "virtual_mic": [
+        "Gain",
+        "Gain(1.0)"
+      ]
+    },
+    "HeadphonesRef": {
+      "host_api": [
+        "str",
+        null
+      ],
+      "name": [
+        "str",
+        null
+      ]
+    },
+    "LoadResult": {
+      "notice": [
+        "str | None",
+        "None"
+      ],
+      "settings": [
+        "Settings",
+        null
+      ]
+    },
+    "RealMicRef": {
+      "host_api": [
+        "str",
+        null
+      ],
+      "name": [
+        "str",
+        null
+      ]
+    },
+    "Settings": {
+      "engine": [
+        "str",
+        "DEFAULT_ENGINE"
+      ],
+      "gain": [
+        "Gains",
+        "field(default_factory=Gains)"
+      ],
+      "headphones": [
+        "HeadphonesRef | None",
+        "None"
+      ],
+      "hotkey": [
+        "Chord",
+        "field(default_factory=lambda: Chord((120,)))"
+      ],
+      "preset": [
+        "Preset",
+        "Preset.LIGHT"
+      ],
+      "real_mic": [
+        "RealMicRef | None",
+        "None"
+      ],
+      "sounds": [
+        "bool",
+        "True"
+      ],
+      "tuning": [
+        "tuple[tuple[VoiceId, VoiceTuning], ...]",
+        "()"
+      ],
+      "voice_id": [
+        "VoiceId | None",
+        "None"
+      ]
+    },
+    "VoiceTuning": {
+      "effects_enabled": [
+        "bool",
+        "True"
+      ],
+      "pitch_semitones": [
+        "float | None",
+        "None"
+      ],
+      "similarity": [
+        "float | None",
+        "None"
+      ],
+      "speed": [
+        "float | None",
+        "None"
+      ],
+      "steps": [
+        "int | None",
+        "None"
+      ]
+    }
+  },
+  "schema_version": 3
+}

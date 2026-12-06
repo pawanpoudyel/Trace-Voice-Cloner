@@ -1,14 +1,33 @@
 # Pinned publisher sources (design 3.3 step 5 and 3.1). scripts/fetch_assets.py is the only script that uses the
-# network; it downloads each file from `url`, checks `sha256` and `bytes`, then converts. Model weights come only from
-# these publishers. Runtime never reads this file. The converted outputs are listed in models/manifest.toml.
-# Slice 5 adds the CPython build and the VB-Cable pack here.
+# network; it verifies pinned hashes and model source sizes before conversion. Model weights come only from these
+# publishers. Runtime never reads this file. Converted outputs are listed in models/manifest.toml; build inputs below.
 
-# Licences verified 2026-12-04 against each publisher's model card at the pinned revision (metadata `license:` field):
+# Licences verified 2026-12-04 against each publisher's repository at the pinned revision:
 #   Plachta/Seed-VC            gpl-3.0     https://huggingface.co/Plachta/Seed-VC/blob/257283f9f41585055e8f858fba4fd044e5caed6e/README.md
 #   funasr/campplus            apache-2.0  https://huggingface.co/funasr/campplus/blob/e4b6ede7ce16997aff4ae69fbca1f0175e2afede/README.md
-#   nvidia/bigvgan_v2_22khz_80band_256x  mit  https://huggingface.co/nvidia/bigvgan_v2_22khz_80band_256x/blob/633ff708ed5b74903e86ff1298cf4a98e921c513/README.md
+#   nvidia/bigvgan_v2_22khz_80band_256x  mit  https://huggingface.co/nvidia/bigvgan_v2_22khz_80band_256x/tree/633ff708ed5b74903e86ff1298cf4a98e921c513
 #   openai/whisper-small       apache-2.0  https://huggingface.co/openai/whisper-small/blob/973afd24965f72e36ca33b3055d56a652f456b4d/README.md
-# The Hub says "gpl-3.0" without only/or-later; we record GPL-3.0-only (the stricter reading; the vendored code is GPL-3.0).
+# SPDX lists GPL-3.0 as the deprecated identifier for GNU General Public License v3.0 only.
+# https://spdx.org/licenses/GPL-3.0.html
+
+# uv 0.11.19 download metadata; the stripped archive is uv's exact managed build.
+# https://github.com/astral-sh/uv/blob/0.11.19/crates/uv-python/download-metadata.json
+[runtime]
+version = "3.12.13+20260602"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20260602/cpython-3.12.13%2B20260602-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+sha256 = "dbada31f91a4fff934dae85e7998d91f1e926135bd88ffed4921a337d5680f48"
+license = "PSF-2.0"
+
+# https://github.com/jrsoftware/issrc/releases/expanded_assets/is-7_1_1
+# https://jrsoftware.org/inno-setup/downloads/verify
+# https://github.com/jrsoftware/issrc/blob/is-7_1_1/license.txt
+# https://spdx.org/licenses/InnoSetup.html
+[innosetup]
+version = "7.1.1"
+url = "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe"
+sha256 = "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0"
+license = "InnoSetup"
+signer = "Pyrsys B.V."
 
 [[source]]
 name = "seedvc_dit_22k"

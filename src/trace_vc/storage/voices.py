@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import numpy as np
@@ -35,6 +36,11 @@ class VoiceLibrary:
     def __init__(self, voices: Path | None = None, policy: Policy = DEFAULT_POLICY) -> None:
         self._root = voices if voices is not None else paths.voices_dir()
         self._policy = policy
+        self._add_cancelled = Event()
+
+    def cancel_adds(self) -> None:
+        """Stop pending voice additions during shutdown."""
+        self._add_cancelled.set()
 
     def _dir(self, voice_id: str) -> Path:
         parse_voice_id(voice_id)  # rejects traversal such as '..\x' or '../x'
@@ -93,6 +99,8 @@ class VoiceLibrary:
 
     def add_decoded(self, name: str, samples: Mono, rate: Hz, source_ext: str = "") -> VoiceId:
         """Store a decoded reference clip: write into ``.tmp-<id>`` then rename (never a half voice)."""
+        if self._add_cancelled.is_set():
+            raise decode.DecodeCancelled()
         clean = self.check_name(name)
         voice_id = parse_voice_id(f"v_{secrets.token_hex(6)}")
         tmp = self._root / f"{atomic.TMP_PREFIX}{voice_id}"
@@ -117,6 +125,8 @@ class VoiceLibrary:
                     "sha256": hashlib.sha256(pcm.tobytes()).hexdigest(),
                 },
             )
+            if self._add_cancelled.is_set():
+                raise decode.DecodeCancelled()
             atomic.move_dir_atomic(tmp, self._root / voice_id)
         except BaseException:
             atomic.remove_tree(tmp)
@@ -128,7 +138,7 @@ class VoiceLibrary:
 
         Raises a `VoiceAddError` subclass whose text is the message for the window; nothing is saved then."""
         clean = self.check_name(name)
-        decoded = decode.decode_reference(path, self._policy)
+        decoded = decode.decode_reference(path, self._policy, cancelled=self._add_cancelled)
         decode.require_speech(decoded, self._policy)
         return self.add_decoded(clean, decoded.samples, decoded.rate, path.suffix.lower())
 

@@ -31,6 +31,14 @@ Code goes in `third_party/<name>/` with its licence and a `VENDORED.md` listing 
 
 Whenever something is created outside the repo (an installer, a registry entry, a cache), add a row with what, where and how to remove it. When it is removed, tick or delete the row.
 
-## Release (placeholder, slice 5)
+## Portable preview
 
-`scripts/build.py` stages the runtime, wheels and models, runs the stage smoke test and builds the Inno Setup exe (design §3.3). Not built yet; this section is filled in then.
+From the repo root in Git Bash, run `source scripts/env.sh && uv run --frozen python scripts/build.py --stage-only`. The script builds `build/portable/` and runs the offline Seed-VC smoke test. With the pinned runtime archive absent, it can use the matching repo-local managed Python. The preview keeps its app packages in a separate directory.
+
+Run `build/portable/runtime/pythonw.exe -I -X utf8 -m trace_vc` to open the preview. Its voices, settings and logs live under `build/portable/data/`. The build refuses to replace an existing preview containing user data.
+
+## Release
+
+1. Run `source scripts/env.sh && uv run --frozen python scripts/fetch_assets.py --runtime --innosetup` on a development machine with publisher access. It checks the pins in `assets.lock.toml` before using the runtime and verifies the compiler installer signature before running portable setup.
+2. Run `source scripts/env.sh && uv run --frozen python scripts/build.py`. It runs `check.py --verify`, stages the locked runtime and models, runs the offline GPU smoke, and builds `build/TraceVoiceCloner-Setup-<version>.exe`. The size limit is 4,000,000,000 bytes.
+3. Run `source scripts/env.sh && uv run --frozen pytest tests/installer -m installer -q` with a repo-local pytest base temp directory. These tests use the installer’s test mode to preserve Windows settings and the existing VB-Cable installation.

@@ -62,6 +62,20 @@ class Preset(Enum):
     QUALITY = "quality"
 
 
+@dataclass(frozen=True)
+class ConversionParams:
+    """The effective per-conversion values (`core.settings.effective_values`), carried to the engine.
+
+    `similarity` is the guidance (cfg) rate, `steps` the diffusion steps, `pitch_semitones` shifts the source
+    take (0.0 = off), `speed` > 1.0 is faster (shorter output), < 1.0 slower (1.0 = off).
+    """
+
+    similarity: float
+    steps: int
+    pitch_semitones: float
+    speed: float
+
+
 MAX_CHORD_KEYS = 4
 
 _MODIFIER_ORDER = ("Ctrl", "Alt", "Shift", "Win")

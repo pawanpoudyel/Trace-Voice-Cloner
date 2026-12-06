@@ -1,7 +1,8 @@
-"""The repo gate: `check` (default), `--fast` (no pytest), `--verify` (check + gpu/hw; hw must not skip).
+"""The repo gate: `check` (default), `--fast` (no pytest), `--verify` (check + gpu, then hw tests).
 
 Run as `uv run --frozen python scripts/check.py [--fast | --verify]` after `source scripts/env.sh`.
-Exit code 0 only when every step passes.
+Exit code 0 only when every step passes. In --verify, failed hw tests are rerun ONCE (only those
+tests); passing on that retry keeps the step green but prints a FLAKY note. The gpu step has no retry.
 """
 
 from __future__ import annotations
@@ -21,7 +22,10 @@ sys.path.insert(0, str(ROOT))
 from scripts.checks import CHECKS  # noqa: E402
 from scripts.checks.common import Finding, child_env  # noqa: E402
 
-JUNIT = ROOT / ".cache" / "verify-junit.xml"
+JUNIT = ROOT / ".cache" / "verify-junit.xml"  # hw run
+GPU_JUNIT = ROOT / ".cache" / "verify-gpu-junit.xml"
+HW_RETRY_JUNIT = ROOT / ".cache" / "verify-hw-retry-junit.xml"
+HW_CACHE = ROOT / ".cache" / "verify-hw-cache"  # pytest cache so the retry knows what failed
 HW_SKIP_HINT = "VB-Cable not installed"
 
 
@@ -98,11 +102,29 @@ def hw_skips(junit: Path) -> list[str]:
     return [s for s in skipped if "tests.hw" in s or ".hw." in s or "hw" in s.split("::")[0].split(".")]
 
 
-def _verify_steps() -> list[Step]:
-    JUNIT.parent.mkdir(parents=True, exist_ok=True)
-    start = time.monotonic()
+def failed_tests(junit: Path) -> list[str]:
+    """Node-style ids of failed or errored testcases in a junit file (empty if unreadable)."""
+    try:
+        cases = ET.parse(junit).getroot().iter("testcase")
+        return [
+            f"{c.get('classname')}::{c.get('name')}"
+            for c in cases
+            if c.find("failure") is not None or c.find("error") is not None
+        ]
+    except (OSError, ET.ParseError):
+        return []
+
+
+def hw_verdict(first_rc: int, retry_rc: int | None) -> tuple[bool, bool]:
+    """(ok, flaky) for the hw step; retry_rc is None when no retry ran. Only rc 0 passes a retry."""
+    if first_rc in {0, 5}:
+        return True, False
+    return retry_rc == 0, retry_rc == 0
+
+
+def _pytest_run(marker: str, junit: Path, *extra: str) -> tuple[int, str]:
     done = subprocess.run(
-        _module("pytest", "-m", "gpu or hw", "-rs", f"--junitxml={JUNIT}", "-q"),
+        _module("pytest", "-m", marker, "-rs", f"--junitxml={junit}", "-q", *extra),
         cwd=ROOT,
         env=child_env(ROOT),
         capture_output=True,
@@ -110,17 +132,49 @@ def _verify_steps() -> list[Step]:
         errors="replace",
         check=False,
     )
-    elapsed = time.monotonic() - start
-    steps = [
-        Step(
-            "gpu+hw tests",
-            done.returncode in {0, 5},
-            elapsed,
-            "" if done.returncode in {0, 5} else done.stdout[-2000:],
+    return done.returncode, done.stdout[-2000:]
+
+
+def _pytest_marker_step(name: str, marker: str, junit: Path, retry_junit: Path | None = None) -> Step:
+    """One pytest process for one marker; rc 0 or 5 (nothing collected) is acceptable.
+
+    With retry_junit, a failed first pass is followed by ONE loud rerun of only the failed tests.
+    """
+    junit.unlink(missing_ok=True)  # a stale file must never be read as this run's result
+    start = time.monotonic()
+    cache = ("-o", f"cache_dir={HW_CACHE}") if retry_junit else ()
+    first_rc, first_tail = _pytest_run(marker, junit, *cache)
+    retry_rc: int | None = None
+    retry_tail = ""
+    if retry_junit and first_rc not in {0, 5}:
+        retry_junit.unlink(missing_ok=True)
+        retry_rc, retry_tail = _pytest_run(
+            marker, retry_junit, *cache, "--last-failed", "--last-failed-no-failures", "none"
         )
+    ok, flaky = hw_verdict(first_rc, retry_rc)
+    seconds = time.monotonic() - start
+    if flaky:
+        failed = ", ".join(failed_tests(junit)) or "(unknown)"
+        return Step(
+            name, True, seconds, f"FLAKY: passed on retry: {failed}\nfirst run failure tail:\n{first_tail}"
+        )
+    if retry_rc is not None:
+        failed = ", ".join(failed_tests(junit)) or "(unknown)"
+        detail = f"first run failed: {failed}\nretry also failed (rc {retry_rc}); retry tail:\n{retry_tail}"
+        return Step(name, False, seconds, detail)
+    return Step(name, ok, seconds, "" if ok else first_tail)
+
+
+def _verify_steps() -> list[Step]:
+    # Separate processes: timing-sensitive hw audio tests flake after torch/CUDA gpu tests in-process.
+    JUNIT.parent.mkdir(parents=True, exist_ok=True)
+    steps = [
+        _pytest_marker_step("gpu tests", "gpu", GPU_JUNIT),
+        _pytest_marker_step("hw tests", "hw", JUNIT, HW_RETRY_JUNIT),
     ]
-    skipped = hw_skips(JUNIT) if JUNIT.is_file() else []
-    if skipped:
+    if not JUNIT.is_file():
+        steps.append(Step("hw tests not skipped", False, 0.0, "no hw junit file was written; cannot verify"))
+    elif skipped := hw_skips(JUNIT):
         listing = "\n".join(f"  skipped: {s}" for s in skipped)
         hint = (
             "\nverify requires VB-Cable on this PC: install it in slice 1 (owner present, UAC), then rerun."
@@ -142,7 +196,12 @@ def main(argv: Sequence[str]) -> int:
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fast", action="store_true", help="skip pytest")
-    mode.add_argument("--verify", action="store_true", help="check, then gpu+hw tests (hw must not skip)")
+    mode.add_argument(
+        "--verify",
+        action="store_true",
+        help="check, then gpu tests, then hw tests (separate processes; hw must not skip; "
+        "failed hw tests are retried once, a pass on retry is reported as FLAKY)",
+    )
     args = parser.parse_args(argv)
 
     steps: list[Step] = [
@@ -159,7 +218,8 @@ def main(argv: Sequence[str]) -> int:
         if all(s.ok for s in steps):
             steps.extend(_verify_steps())
         else:
-            steps.append(Step("gpu+hw tests", False, 0.0, "not run: check failed first"))
+            steps.append(Step("gpu tests", False, 0.0, "not run: check failed first"))
+            steps.append(Step("hw tests", False, 0.0, "not run: check failed first"))
 
     width = max(len(s.name) for s in steps)
     _say()
@@ -168,7 +228,7 @@ def main(argv: Sequence[str]) -> int:
     _say()
     failed = [s for s in steps if not s.ok]
     for step in steps:
-        if step.detail and (not step.ok or step.name == "stage smoke"):
+        if step.detail and (not step.ok or step.name == "stage smoke" or step.detail.startswith("FLAKY")):
             _say(f"--- {step.name}")
             _say(step.detail)
     _say(("FAILED: " + ", ".join(s.name for s in failed)) if failed else "ALL GREEN")

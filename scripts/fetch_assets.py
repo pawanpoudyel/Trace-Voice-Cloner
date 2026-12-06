@@ -7,6 +7,8 @@ at build time; the app only ever loads safetensors (PICKLE001).
     fetch_assets.py                    # download the pinned files (HF), convert
     fetch_assets.py --from-dir DIR     # take the sources from DIR (e.g. an HF cache), no network
     fetch_assets.py --write-manifest   # rewrite models/manifest.toml
+    fetch_assets.py --runtime          # fetch the pinned build runtime
+    fetch_assets.py --innosetup        # fetch and install the portable compiler
 
 Outputs go to `.models/` (dev) or `--out`. Downloads are cached in `.cache/assets/`. Converted files are
 checked against `models/manifest.toml`; a mismatch fails unless `--write-manifest` is given.
@@ -18,7 +20,9 @@ import argparse
 import hashlib
 import importlib
 import json
+import os
 import shutil
+import subprocess
 import sys
 import tomllib
 from collections.abc import Sequence
@@ -105,6 +109,78 @@ def acquire(sources: dict[str, Source], from_dir: Path | None) -> dict[str, Path
         print(f"  ok {name}: {path.name} ({source.bytes:,} bytes, sha256 verified)")
         found[name] = path
     return found
+
+
+def fetch_build_input(name: str) -> Path:
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    entry = tomllib.loads(LOCK.read_text(encoding="utf-8"))[name]
+    filename = Path(urllib.parse.unquote(urllib.parse.urlparse(entry["url"]).path)).name
+    folder = ROOT / ".cache" / ("pbs" if name == "runtime" else "innosetup")
+    target = folder / filename
+    if target.is_file() and sha256_of(target) == entry["sha256"]:
+        return target
+    folder.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    try:
+        response = urllib.request.urlopen(entry["url"], timeout=60)
+    except urllib.error.URLError as exc:
+        raise SystemExit(f"{name}: download unavailable; check network access: {exc}") from exc
+    try:
+        with response, part.open("wb") as handle:
+            shutil.copyfileobj(response, handle, CHUNK)
+        if sha256_of(part) != entry["sha256"]:
+            raise SystemExit(f"{name}: downloaded file does not match pinned sha256")
+        part.replace(target)
+    finally:
+        part.unlink(missing_ok=True)
+    return target
+
+
+def install_innosetup(installer: Path) -> None:
+    entry = tomllib.loads(LOCK.read_text(encoding="utf-8"))["innosetup"]
+    env = os.environ.copy()
+    env["TRACE_INNO_INSTALLER"] = str(installer)
+    env["TRACE_INNO_SIGNER"] = entry["signer"]
+    signature = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$s = Get-AuthenticodeSignature -LiteralPath $env:TRACE_INNO_INSTALLER; "
+            "if ($s.Status -ne 'Valid' -or "
+            "$s.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $env:TRACE_INNO_SIGNER) "
+            "{ exit 1 }",
+        ],
+        env=env,
+        check=False,
+    )
+    if signature.returncode:
+        raise SystemExit("innosetup: Authenticode signature or publisher is invalid")
+    folder = ROOT / ".cache" / "innosetup"
+    temp = folder / "temp"
+    temp.mkdir(parents=True, exist_ok=True)
+    env["TEMP"] = env["TMP"] = str(temp)
+    subprocess.run(
+        [
+            str(installer),
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/CURRENTUSER",
+            "/PORTABLE=1",
+            "/NOICONS",
+            "/NORESTART",
+            f"/DIR={folder}",
+        ],
+        env=env,
+        check=True,
+    )
+    if not (folder / "ISCC.exe").is_file():
+        raise SystemExit("innosetup: setup completed without ISCC.exe")
+    print(f"innosetup: installed to {folder}")
 
 
 # ---- conversion ---------------------------------------------------------------------------
@@ -237,7 +313,18 @@ def main(argv: Sequence[str]) -> int:
     )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="output folder (default .models/)")
     parser.add_argument("--write-manifest", action="store_true", help="rewrite models/manifest.toml")
+    parser.add_argument("--runtime", action="store_true", help="fetch the pinned build runtime")
+    parser.add_argument("--innosetup", action="store_true", help="install the pinned portable compiler")
     args = parser.parse_args(argv)
+
+    if args.runtime or args.innosetup:
+        if args.from_dir is not None or args.out != DEFAULT_OUT or args.write_manifest:
+            parser.error("build input flags cannot be combined with model options")
+        if args.runtime:
+            print(f"runtime: verified {fetch_build_input('runtime')}")
+        if args.innosetup:
+            install_innosetup(fetch_build_input("innosetup"))
+        return 0
 
     sources = load_lock()
     print("sources:")

@@ -126,10 +126,12 @@ class App:
         self.controller.drain()
 
     def shutdown(self, timeout_s: float = 5.0) -> list[str]:
-        """I6 order: flush settings, stop listener, stop worker, close streams, unload model, join."""
+        """I6: cancel decode, flush settings, stop listener and worker, close streams, join."""
         if self._shut_down:
             return []
         self._shut_down = True
+        deadline = time.monotonic() + timeout_s
+        self.controller.voices.cancel_adds()
         self.controller.flush_settings()
         if self.loading is not None:
             self.loading.stop()
@@ -137,9 +139,9 @@ class App:
         self.worker.shutdown()
         self.controller.request_stop()
         if self._controller_thread is not None:
-            self.threads.join(self._controller_thread, timeout_s)
+            self.threads.join(self._controller_thread, max(0.0, deadline - time.monotonic()))
         self.audio.stop()
-        not_joined = self.threads.join_all(timeout_s)  # the worker thread unloads the model as it ends
+        not_joined = self.threads.join_all(max(0.0, deadline - time.monotonic()))
         log.event("shutdown", not_joined=not_joined)
         return not_joined
 

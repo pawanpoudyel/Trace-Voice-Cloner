@@ -20,7 +20,7 @@ import soxr
 from trace_vc.core.policy import DEFAULT_POLICY, Policy
 from trace_vc.core.ports import VoiceConverter
 from trace_vc.core.session import ConversionDone, ConversionFailed, EngineFailed, EngineReady, Event
-from trace_vc.core.types import ClonedClip, Hz, Mono, Preset, Take, VoiceId
+from trace_vc.core.types import ClonedClip, ConversionParams, Hz, Mono, Preset, Take, VoiceId
 
 PEAK_CAP = 0.98
 SILENCE_RMS = 1e-6
@@ -32,6 +32,7 @@ class ConversionJob:
     voice_id: VoiceId
     preset: Preset
     reference: tuple[Mono, Hz] | None = None  # needed once per voice per engine load (prepare_voice)
+    params: ConversionParams | None = None  # None = preset defaults, no pitch/speed
 
 
 def _rms(x: Mono) -> float:
@@ -171,7 +172,7 @@ class InferenceWorker:
             self._prepared.add(job.voice_id)
         take = job.take
         at_model = _resample(take.samples, take.rate, engine.model_rate)
-        converted = engine.convert(at_model, engine.model_rate, job.voice_id, job.preset)
+        converted = engine.convert(at_model, engine.model_rate, job.voice_id, job.preset, job.params)
         out_rate = Hz(self._policy.stream_rate)
         clip = _resample(converted, engine.model_rate, out_rate)  # model_rate may follow the input (identity)
         if not np.all(np.isfinite(clip)) or clip.size == 0:

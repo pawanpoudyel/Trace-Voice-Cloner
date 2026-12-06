@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "real_mic": {"name": "Microphone (Fixture Mic)", "host_api": "Windows WASAPI"},
+  "hotkey": {"vks": [17, 16, 86]},
+  "preset": "quality",
+  "gain": {"virtual_mic": 0.4, "headphones": 0.65},
+  "voice_id": "v_3f9a1c2e7b41",
+  "sounds": false,
+  "engine": "identity",
+  "headphones": {"name": "Speakers (Fixture)", "host_api": "Windows WASAPI"}
+}

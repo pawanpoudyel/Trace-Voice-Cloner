@@ -72,7 +72,9 @@ def test_switch_unloads_before_loading() -> None:
 
         def prepare_voice(self, voice_id: VoiceId, reference: object, rate: Hz) -> None: ...
 
-        def convert(self, take: object, rate: Hz, voice_id: VoiceId, preset: Preset) -> object:
+        def convert(
+            self, take: object, rate: Hz, voice_id: VoiceId, preset: Preset, params: object = None
+        ) -> object:
             raise AssertionError
 
         def unload(self) -> None:

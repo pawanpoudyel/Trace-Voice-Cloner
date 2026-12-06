@@ -62,7 +62,9 @@ def models_complete(models_dir: Path) -> bool:
 
 def _add_third_party() -> None:
     for parent in Path(__file__).resolve().parents:
-        folder = parent / "third_party"
+        folder = parent / (
+            "trace_vc_third_party" if parent.name in ("site-packages", "packages") else "third_party"
+        )
         if (folder / "seed_vc").is_dir():
             for path in (folder / "seed_vc", folder):
                 if str(path) not in sys.path:
@@ -116,11 +118,13 @@ def load_models(models_dir: Path, gpu: str, dtype_name: str) -> LoadedModels:
             if result.unexpected_keys:
                 raise RuntimeError(f"{key}: unexpected weights {result.unexpected_keys[:3]}")
         model[key].eval().to(gpu)
+    # An fp16 length regulator scored 0.993364 LIGHT, below the 0.995 correlation floor.
     model.cfm.estimator.to(dtype)  # true half-precision DiT weights (the engine still runs it in autocast)
     model.cfm.estimator.setup_caches(max_batch_size=1, max_seq_length=MAX_SEQUENCE)
 
     campplus = campplus_module.CAMPPlus(feat_dim=80, embedding_size=192)
     campplus.load_state_dict(load_file(str(models_dir / CAMPPLUS)))
+    # An fp16 style encoder scored 0.991856 LIGHT / 0.992320 QUALITY against the fp32 result.
     campplus = campplus.eval().to(gpu)
 
     vocoder = bigvgan.BigVGAN(

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import soxr
 
-from trace_vc.core.types import Hz, Mono, Preset, VoiceId
+from trace_vc.core.types import ConversionParams, Hz, Mono, Preset, VoiceId
 from trace_vc.infer.engines.base import register
 
 FAKE_MODEL_RATE = Hz(22050)
@@ -63,7 +63,9 @@ class FakeEngine(_CountingEngine):
         self.fail_with = fail_with
         self.oom = oom
 
-    def convert(self, take: Mono, rate: Hz, voice_id: VoiceId, preset: Preset) -> Mono:
+    def convert(
+        self, take: Mono, rate: Hz, voice_id: VoiceId, preset: Preset, params: ConversionParams | None = None
+    ) -> Mono:
         if not self.loaded:
             raise RuntimeError("engine not loaded")
         if self.delay_s > 0:
@@ -86,7 +88,9 @@ class IdentityEngine(_CountingEngine):
         super().__init__()
         self.model_rate = Hz(48000)
 
-    def convert(self, take: Mono, rate: Hz, voice_id: VoiceId, preset: Preset) -> Mono:
+    def convert(
+        self, take: Mono, rate: Hz, voice_id: VoiceId, preset: Preset, params: ConversionParams | None = None
+    ) -> Mono:
         if not self.loaded:
             raise RuntimeError("engine not loaded")
         self.model_rate = rate

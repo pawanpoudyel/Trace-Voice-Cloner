@@ -2,15 +2,14 @@
 
 Trace Voice Cloner: a Windows 11 app. Hold a hotkey, speak, release; friends on Discord hear the same words in a cloned voice through a virtual mic, and the real mic never leaks while the key is held. One Python 3.12 process, package `trace_vc`, pure core plus adapters ([design](docs/design.md), [product](PRODUCT.md)).
 
-Built: tier A (`identity`/`fake` engines) and slice 2 (the real `seed_vc` engine, `third_party/`, `scripts/fetch_assets.py`, `-m gpu` tests). Slice 3 (voice add/remove via the decode child `tools/decode_clip.py` + `storage/decode.py` with VAD numbers in `core.policy`; hotkey capture `HotkeyListener.capture_next_chord`; headphones dropdown; settings schema v2) is built. Not built yet: `build.py`, installer (slices 4-5). Default hotkey F9.
+Slices 0–4 cover the app, Seed-VC, the voice library and settings, and the real VB-Cable end-to-end tests. Slice 5 covers packaging. Read [MAINTAINING.md](docs/MAINTAINING.md) for a portable preview or release build. The default hotkey is F9.
 
 ## Setup (once, then every shell)
 
 Prerequisites: Windows 11 x64, `uv` on PATH, Git Bash or PowerShell. `.scratch/` is the owner's local, gitignored design/spike folder (not in a clone): treat references to it as owner-machine only.
 
-Every shell sources the env script first, from the repo root. Otherwise uv builds `.venv` on a Python outside the repo (ENV001 fails pytest and check).
-- bash: `source scripts/env.sh`; PowerShell: `. .\scripts\env.ps1`
-- First time only (skip if `.venv/` and `.cache/python/` exist): `uv python install 3.12.13 --no-registry --no-bin`, then `uv sync --frozen`.
+From the repo root, use `source scripts/env.sh && uv ...` in Git Bash for every uv command. `&&` prevents uv from starting after a failed environment setup. An unconfigured uv invocation can rebuild `.venv` on Python outside the repo and fail ENV001.
+- First time only (skip if `.venv/` and `.cache/python/` exist): `source scripts/env.sh && uv python install 3.12.13 --no-registry --no-bin`, then `source scripts/env.sh && uv sync --frozen`.
 - Always `uv run --frozen`. `uv lock`, `uv add`, `uv sync --upgrade` belong to dependency work ([MAINTAINING](docs/MAINTAINING.md)), one agent at a time, never while another agent runs tests.
 - A bare `pytest` also runs `gpu`/`hw` tests; check uses `-m "not gpu and not hw and not installer"`.
 
@@ -19,7 +18,7 @@ Every shell sources the env script first, from the repo root. Otherwise uv build
 | Goal | Command (after env) |
 |---|---|
 | check (run before saying done) | `uv run --frozen python scripts/check.py` |
-| verify (check + gpu + hw; fails while VB-Cable is missing, until slice 1) | `uv run --frozen python scripts/check.py --verify` |
+| verify (check + gpu + hw; requires VB-Cable) | `uv run --frozen python scripts/check.py --verify` |
 | focused loop | `uv run --frozen pytest tests/unit tests/audio -x -q` (or `-k name`) |
 | run window | `uv run --frozen python -m trace_vc --engine identity` (or `fake`) |
 | headless | `uv run --frozen python -m trace_vc --headless-smoke N` |
@@ -28,7 +27,7 @@ Every shell sources the env script first, from the repo root. Otherwise uv build
 
 The default engine is `seed_vc`; it needs the GPU and `.models/` (`uv run --frozen python scripts/fetch_assets.py`, the only networked script; `--from-dir DIR` seeds it from local files). Missing models show "Model files missing — run scripts/fetch_assets.py"; there is no silent fallback, `--engine identity` is the dev choice. Real-model tests: `uv run --frozen pytest -m gpu -q`.
 
-No GPU and no VB-Cable are needed for `identity`/`fake`: the app runs, the status shows a "VB-Cable not installed" notice and the virtual-mic stream is simply not opened; `--doctor` reports both. hw tests skip here, so `--verify` is expected to fail until slice 1.
+The `identity` and `fake` engines can run without GPU or VB-Cable. When the cable is missing, the app displays "VB-Cable not installed" and keeps the virtual-mic stream closed. `--verify` fails when hardware tests skip.
 
 ## Layers and where a feature goes
 

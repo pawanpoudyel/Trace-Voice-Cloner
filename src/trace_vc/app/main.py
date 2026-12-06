@@ -52,6 +52,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--engine", choices=("fake", "identity", "seed_vc"), help="dev override of settings.engine"
     )
+    p.add_argument("--convert-fixture", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--doctor", action="store_true", help="print a diagnostics report and exit")
     p.add_argument("--strict", action="store_true", help="with --doctor: warnings fail too")
     p.add_argument("--save", action="store_true", help="with --doctor: also write logs/doctor.txt")
@@ -120,6 +121,67 @@ def _doctor(root: Path | None, strict: bool, save: bool) -> int:
     return EXIT_OK if report.ok else 1
 
 
+def _convert_fixture(root: Path | None) -> int:
+    """Exercise the installed real engine with synthetic audio under the offline guard."""
+    import queue
+
+    import numpy as np
+
+    from trace_vc.core.session import ConversionDone, ConversionFailed, EngineFailed, EngineReady, Event
+    from trace_vc.core.types import Hz, Preset, Take, VoiceId
+    from trace_vc.infer.worker import ConversionJob, InferenceWorker
+
+    events: queue.Queue[Event] = queue.Queue()
+    worker = InferenceWorker(lambda name: base.create(name, paths.models_dir(root)), events.put)
+    threads = ThreadSet()
+    threads.spawn("fixture-inference", worker.run)
+    try:
+        worker.load("seed_vc")
+        event = events.get(timeout=120)
+        if not isinstance(event, EngineReady):
+            raise RuntimeError(f"engine load failed: {event}")
+        rate = 48000
+        rng = np.random.default_rng(42)
+        t = np.arange(rate * 5, dtype=np.float32) / rate
+        wave = np.asarray(
+            rng.standard_normal(t.size) * (0.1 + 0.08 * np.sin(2 * np.pi * 3 * t)), dtype=np.float32
+        )
+        reference = np.asarray(rng.standard_normal(rate * 5 // 2) * 0.1, dtype=np.float32)
+        voice = VoiceId("v_0123456789ab")
+        for attempt in range(2):
+            job = ConversionJob(
+                Take(wave.copy(), Hz(rate)),
+                voice,
+                Preset.LIGHT,
+                (reference, Hz(rate // 2)) if attempt == 0 else None,
+            )
+            started = time.perf_counter()
+            if not worker.submit(job):
+                raise RuntimeError("worker did not accept fixture")
+            event = events.get(timeout=120)
+            elapsed = time.perf_counter() - started
+            print(f"LIGHT fixture conversion {attempt + 1}: {elapsed:.3f}s")
+            if isinstance(event, EngineFailed | ConversionFailed) or not isinstance(event, ConversionDone):
+                raise RuntimeError(f"fixture conversion failed: {event}")
+            if (
+                not np.all(np.isfinite(event.clip.samples))
+                or float(np.max(np.abs(event.clip.samples))) <= 0.01
+            ):
+                raise RuntimeError("fixture conversion was silent or invalid")
+        print(f"LIGHT fixture conversion: {elapsed:.3f}s (budget 1.5s)")
+        if elapsed > 1.5:
+            raise RuntimeError("fixture conversion exceeded LIGHT budget")
+        return EXIT_OK
+    except (Exception, queue.Empty) as exc:
+        print(f"fixture conversion failed: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        worker.shutdown()
+        if threads.join_all(30):
+            print("fixture worker did not stop", file=sys.stderr)
+            os._exit(EXIT_FORCED)
+
+
 def _models_check(root: Path | None) -> tuple[doctor.Status, str]:
     from trace_vc.infer.engines.seed_vc import loader
 
@@ -176,9 +238,12 @@ def main(argv: Sequence[str]) -> int:
     os.environ.update(paths.runtime_env())  # FIRST: owner rule 1 and I4, before torch/transformers can load
     args = _parser().parse_args(list(argv))
     root: Path | None = args.data_root
-    if args.doctor:
+    if args.doctor or args.convert_fixture:
         offline.install_guard()
-        return _doctor(root, args.strict, args.save)
+        result = _doctor(root, args.strict, args.save) if args.doctor else EXIT_OK
+        if result == EXIT_OK and args.convert_fixture:
+            return _convert_fixture(root)
+        return result
     offline.install_guard()
     if root is None and not paths.dev_python_ok():
         print(

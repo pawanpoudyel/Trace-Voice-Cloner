@@ -5,20 +5,25 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
+from subprocess import Popen
 
 import numpy as np
 import numpy.typing as npt
 import pytest
-from rig import F9, Rig, make_rig, remember_takes
+from rig import F9, MIC_VALUE, Rig, make_rig, remember_takes
 
 from fakes.backend import HOST_API
 from fakes.clips import speech_like, write_clip
 from trace_vc.core.roles import DeviceRole
+from trace_vc.core.session import SessionState
 from trace_vc.core.settings import HeadphonesRef
 from trace_vc.core.types import Chord, VoiceId
 from trace_vc.diag import log
+from trace_vc.infer.worker import ConversionJob
+from trace_vc.storage import decode
 from trace_vc.ui.bridge import (
     AddVoice,
     CancelHotkeyCapture,
@@ -79,6 +84,7 @@ def test_acceptance_8_short_clip_rejected_with_exact_message(tmp_path: Path) -> 
     _add(rig, "Narrator", _clip(tmp_path, "narrator.mp3", 3.0))
     rig.ui.pump()
     assert rig.ui.errors == ["Clip needs at least 5 seconds of speech"]
+    assert rig.ui.status == "Clip needs at least 5 seconds of speech"
     assert rig.app.controller.voices.list_voices() == []
     assert rig.app.controller.settings.voice_id is None
     rig.shutdown()
@@ -106,6 +112,7 @@ def test_acceptance_17_remove_clears_selection_and_files(tmp_path: Path) -> None
     assert rig.app.controller.settings.voice_id is None
     saved = json.loads((tmp_path / ".devdata" / "settings.json").read_text(encoding="utf-8"))
     assert saved["voice_id"] is None
+    assert saved["tuning"] == {}
     rig.shutdown()
 
 
@@ -128,7 +135,7 @@ def test_selection_of_a_missing_voice_is_dropped_at_start(tmp_path: Path) -> Non
     data = tmp_path / ".devdata"
     data.mkdir()
     (data / "settings.json").write_text(
-        json.dumps({"schema_version": 2, "voice_id": "v_0123456789ab"}), encoding="utf-8"
+        json.dumps({"schema_version": 3, "voice_id": "v_0123456789ab"}), encoding="utf-8"
     )
     rig = make_rig(tmp_path, start=False)
     assert rig.app.controller.settings.voice_id is None
@@ -146,46 +153,127 @@ def test_take_converts_with_a_selected_voice(tmp_path: Path) -> None:
     rig.shutdown()
 
 
-def test_adding_a_voice_shows_progress_then_the_result_without_blocking(tmp_path: Path) -> None:
+def test_adding_a_voice_shows_progress_then_the_result_without_blocking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rig = make_rig(tmp_path)
-    gate = threading.Event()
+    started = threading.Event()
+    release_add = threading.Event()
     real_add = rig.app.controller.voices.add
 
     def slow_add(name: str, path: Path) -> VoiceId:
-        gate.wait(10)
+        started.set()
+        assert release_add.wait(5.0)
         return real_add(name, path)
 
-    rig.app.controller.voices.add = slow_add  # type: ignore[method-assign]
-    rig.command(AddVoice("Narrator", _clip(tmp_path)))
-    assert rig.app.controller.adding_voice and rig.ui.status == "Adding voice…"
-    rig.app.pump()  # the controller thread is free while the decode waits
-    rig.press()
-    assert rig.ui.status == "Recording"
-    rig.release()
-    gate.set()
-    rig.settle(lambda: not rig.app.controller.adding_voice)
-    rig.ui.pump()
-    assert rig.ui.errors == [] and len(rig.ui.voices) == 1
-    assert rig.ui.status != "Adding voice…"
-    rig.shutdown()
+    monkeypatch.setattr(rig.app.controller.voices, "add", slow_add)
+    try:
+        rig.command(AddVoice(" Narrator ", _clip(tmp_path)))
+        assert started.wait(5.0)
+        assert rig.app.controller.adding_voice and rig.ui.status == "Adding voice…"
+        rig.press()
+        assert rig.app.audio.stats().take_armed and rig.ui.status == "Recording"
+        assert not rig.app.audio.gate.passing_through
+        rig.seconds(0.1)
+        assert not rig.virtual_mic().any()
+        assert rig.headphones().any()  # the record-start cue still plays
+        rig.release()
+        release_add.set()
+        rig.settle(lambda: not rig.app.controller.adding_voice)
+        voice_id = _only_voice(rig)
+        assert rig.ui.status == "Ready"
+        assert rig.ui.errors == []
+        assert rig.ui.voices == ((voice_id, "Narrator"),) and rig.ui.selected_voice == voice_id
+    finally:
+        release_add.set()
+        rig.shutdown()
 
 
-def test_a_take_without_a_voice_and_a_real_engine_says_add_a_voice_first(tmp_path: Path) -> None:
+def test_a_take_without_a_voice_and_a_real_engine_says_add_a_voice_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = make_rig(tmp_path, engine="gated")  # registered stub that requires a target voice
+    submitted: list[ConversionJob] = []
+    takes = remember_takes(rig)
+
+    def record_submission(job: ConversionJob) -> bool:
+        submitted.append(job)
+        return False
+
+    monkeypatch.setattr(rig.app.worker, "submit", record_submission)
+    try:
+        rig.command(SetSounds(False))
+        rig.press()
+        rig.seconds(2.0)
+        assert not rig.app.audio.gate.passing_through
+        assert not rig.virtual_mic().any()
+        rig.release()
+        assert rig.ui.status == "Add a voice first"
+        assert rig.app.controller.session.state is SessionState.IDLE
+        assert submitted == [] and rig.app.audio.clips_idle()
+        assert len(takes) == 1 and len(takes[0].samples) == 96_000 and not takes[0].samples.any()
+        assert rig.app.audio.gate.passing_through
+        rig.seconds(0.5)
+        assert (rig.virtual_mic()[-480:] == np.float32(MIC_VALUE)).all()
+        assert not rig.headphones().any()
+        assert rig.ui.status == "Add a voice first"
+    finally:
+        rig.shutdown()
+
+
+@pytest.mark.parametrize("shutdown_before_child_start", [False, True], ids=["running", "starting"])
+def test_shutdown_reaps_the_decode_child_and_joins_voice_add(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shutdown_before_child_start: bool
+) -> None:
     rig = make_rig(tmp_path)
-    rig.app.controller.engines_without_voice = frozenset()  # as with seed_vc
-    rig.command(SetSounds(False))
-    rig.press()
-    rig.seconds(1.0)
-    rig.release()
-    rig.app.pump()
-    rig.app.pump()
-    rig.ui.pump()
-    assert "Add a voice first" in rig.ui.statuses
-    assert rig.ui.status == "Add a voice first"
-    rig.seconds(0.5)
-    assert rig.ui.status == "Add a voice first"
-    assert not np.abs(rig.virtual_mic()[-4800:]).max() > 0.25  # nothing spoken into the virtual mic
-    rig.shutdown()
+    starting = threading.Event()
+    allow_child_start = threading.Event()
+    children: list[Popen[bytes]] = []
+    cancel_adds = rig.app.controller.voices.cancel_adds
+
+    def start_blocked_child(command: list[str], *, stdout: int, stderr: int) -> Popen[bytes]:
+        if shutdown_before_child_start:
+            starting.set()
+            assert allow_child_start.wait(5.0)
+        child = Popen(
+            [command[0], "-I", "-c", "import threading; threading.Event().wait()"],
+            stdout=stdout,
+            stderr=stderr,
+        )
+        children.append(child)
+        if not shutdown_before_child_start:
+            communicate = child.communicate
+
+            def signal_communication(*, timeout: float | None = None) -> tuple[bytes, bytes]:
+                starting.set()
+                return communicate(timeout=timeout)
+
+            monkeypatch.setattr(child, "communicate", signal_communication)
+        return child
+
+    def cancel_then_release_start() -> None:
+        cancel_adds()
+        allow_child_start.set()
+
+    monkeypatch.setattr(decode, "Popen", start_blocked_child)
+    monkeypatch.setattr(rig.app.controller.voices, "cancel_adds", cancel_then_release_start)
+    try:
+        rig.command(AddVoice("Narrator", _clip(tmp_path)))
+        assert starting.wait(5.0)
+        started_at = time.monotonic()
+        assert rig.shutdown() == []
+        assert time.monotonic() - started_at < 5.0
+        assert len(children) == 1 and children[0].returncode not in (None, 0)
+        voices_dir = rig.app.data_dir / "voices"
+        assert not voices_dir.exists() or not any(voices_dir.iterdir())
+    finally:
+        allow_child_start.set()
+        rig.shutdown()
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5.0)
+        rig.app.threads.join_all(5.0)
 
 
 # ---- acceptance 14, 15
@@ -373,7 +461,7 @@ def test_saved_headphones_are_used_at_start(tmp_path: Path) -> None:
     data.mkdir()
     ref = {"name": "Speakers (Fake B)", "host_api": HOST_API}
     (data / "settings.json").write_text(
-        json.dumps({"schema_version": 2, "headphones": ref}), encoding="utf-8"
+        json.dumps({"schema_version": 3, "headphones": ref}), encoding="utf-8"
     )
     rig = make_rig(tmp_path, start=False)
     rig.backend.headphones_names = ["Headphones (Fake)", "Speakers (Fake B)"]

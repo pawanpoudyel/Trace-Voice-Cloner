@@ -382,7 +382,7 @@ CASES: list[Case] = [
         "version bumped without snapshot, migration, fixture",
         "SCHEMA001",
         schema_snapshot.run,
-        _replace("core/settings.py", "SCHEMA_VERSION = 2", "SCHEMA_VERSION = 3"),
+        _replace("core/settings.py", "SCHEMA_VERSION = 3", "SCHEMA_VERSION = 4"),
     ),
 ]
 
@@ -438,14 +438,14 @@ def test_clean_variants_are_accepted(tree: Tree) -> None:
 
 
 def test_schema_change_with_version_migration_and_fixture_is_accepted(tree: Tree) -> None:
-    tree.replace("core/settings.py", "SCHEMA_VERSION = 2", "SCHEMA_VERSION = 3")
+    tree.replace("core/settings.py", "SCHEMA_VERSION = 3", "SCHEMA_VERSION = 4")
     tree.replace(
         "core/settings.py", "    sounds: bool = True\n", "    sounds: bool = True\n    volume: float = 1.0\n"
     )
     tree.replace(
         "storage/migrations.py",
-        "SETTINGS_MIGRATIONS: dict[int, Migration] = {1: _settings_v1_to_v2}",
-        "SETTINGS_MIGRATIONS: dict[int, Migration] = {1: _settings_v1_to_v2, 2: lambda raw: raw}",
+        "    2: _settings_v2_to_v3,\n}",
+        "    2: _settings_v2_to_v3,\n    3: lambda raw: raw,\n}",
     )
     current = schema_snapshot.current_shape(tree.root)
     assert current is not None
@@ -453,8 +453,8 @@ def test_schema_change_with_version_migration_and_fixture_is_accepted(tree: Tree
     tree.write(
         f"tests/fixtures/settings/schema_v{version}.json", schema_snapshot.snapshot_text(version, shape)
     )
-    assert _ids(schema_snapshot.run(tree.root)) == {"SCHEMA001"}  # still no fixture for v2
-    tree.write("tests/fixtures/settings/settings_v2.json", json.dumps({"schema_version": 2}))
+    assert _ids(schema_snapshot.run(tree.root)) == {"SCHEMA001"}  # still no fixture for v3
+    tree.write("tests/fixtures/settings/settings_v3.json", json.dumps({"schema_version": 3}))
     assert schema_snapshot.run(tree.root) == []
 
 

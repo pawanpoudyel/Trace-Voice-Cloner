@@ -1,9 +1,12 @@
 """`SeedVcEngine`: zero-shot voice conversion with the vendored Seed-VC 22 kHz whisper-small-wavenet model.
 
 `prepare_voice` caches the per-voice features (style vector, reference mel, prompt condition) on the GPU;
-`convert` runs source features -> length regulator -> diffusion (preset steps) -> BigVGAN and returns audio at
-`model_rate` (22.05 kHz). The flow follows Seed-VC `inference.py` at commit 51383ef (chunked with a
-cross-fade for long takes). Worker thread only; one conversion at a time.
+`convert` runs source features -> length regulator -> diffusion (steps and cfg rate from the request, else the
+preset) -> BigVGAN and returns audio at `model_rate` (22.05 kHz). Speed scales the length regulator's target
+length; a pitch shift (semitones) is applied to the cloned clip after BigVGAN, at model rate (the model is
+f0-free, so shifting the take barely changes the output). The flow follows Seed-VC
+`inference.py` at commit 51383ef (chunked with a cross-fade for long takes). Worker thread only; one
+conversion at a time.
 """
 
 from __future__ import annotations
@@ -17,10 +20,11 @@ import numpy as np
 import soxr
 
 from trace_vc.core.policy import DEFAULT_POLICY
-from trace_vc.core.types import Hz, Mono, Preset, VoiceId
+from trace_vc.core.types import ConversionParams, Hz, Mono, Preset, VoiceId
 from trace_vc.infer.engines.base import register
 from trace_vc.infer.engines.seed_vc import loader
-from trace_vc.infer.engines.seed_vc.presets import PRESETS
+from trace_vc.infer.engines.seed_vc.presets import SeedVcKnobs, resolve
+from trace_vc.infer.pitch import shift_pitch
 
 MODEL_RATE = Hz(22050)
 WHISPER_RATE = 16000
@@ -30,7 +34,8 @@ OVERLAP_FRAMES = 16
 CONTEXT_S = 30  # frames of context the DiT sees: 30 s worth
 WHISPER_WINDOW_S = 30
 WHISPER_OVERLAP_S = 5
-WARM_UP_SECONDS = 6.0  # typical take length; warm-up runs both presets so kernel setup is paid at load
+WARM_UP_SECONDS = 6  # typical take length; warm-up runs both presets so kernel setup is paid at load
+WARM_UP_REFERENCE_SECONDS = 3
 
 
 class GpuRequired(RuntimeError):
@@ -102,12 +107,15 @@ class SeedVcEngine:
     def _warm(self) -> None:
         """Convert ~6 s of noise at both presets so the first real take does not pay for kernel setup."""
         rng = np.random.default_rng(0)
-        noise = (0.1 * rng.standard_normal(int(MODEL_RATE * WARM_UP_SECONDS))).astype(np.float32)
+        reference = (0.01 * rng.standard_normal(MODEL_RATE * WARM_UP_REFERENCE_SECONDS)).astype(np.float32)
+        take = (0.01 * rng.standard_normal(MODEL_RATE * WARM_UP_SECONDS)).astype(np.float32)
         probe = VoiceId("v_000000000000")
-        self.prepare_voice(probe, noise, MODEL_RATE)
-        for preset in Preset:
-            self.convert(noise, MODEL_RATE, probe, preset)
-        self._voices.pop(probe, None)
+        self.prepare_voice(probe, reference, MODEL_RATE)
+        try:
+            for preset in Preset:
+                self.convert(take, MODEL_RATE, probe, preset)
+        finally:
+            self._voices.pop(probe, None)
 
     def unload(self) -> None:
         if self._m is not None:
@@ -145,7 +153,9 @@ class SeedVcEngine:
         self._voices[voice_id] = _VoiceFeatures(mel, style, prompt)
 
     # ---- per take
-    def convert(self, take: Mono, rate: Hz, voice_id: VoiceId, preset: Preset) -> Mono:
+    def convert(
+        self, take: Mono, rate: Hz, voice_id: VoiceId, preset: Preset, params: ConversionParams | None = None
+    ) -> Mono:
         import torch
 
         models = self._need_models()
@@ -155,22 +165,35 @@ class SeedVcEngine:
         wave = self._at_model_rate(take, rate)
         if wave.size < MIN_TAKE_SAMPLES:
             raise ValueError("take is too short to convert")
-        knobs = PRESETS[preset]
+        knobs = resolve(preset, params)
         if self._seed is not None:
             torch.manual_seed(self._seed)
         started = time.perf_counter()
         try:
             with torch.no_grad():
-                out = self._run(models, voice, wave, knobs.diffusion_steps, knobs.cfg_rate)
+                out = self._run(models, voice, wave, knobs)
         except torch.OutOfMemoryError:
             gc.collect()
             torch.cuda.empty_cache()
             raise
+        if knobs.pitch_semitones != 0.0:
+            # on the cloned clip, not the take: the model is f0-free and takes pitch from the reference voice,
+            # so shifting the take barely moved the output (measured +1.2 st for -6, +0.15 st for +6)
+            unshifted = out
+            shifted: Mono | None = None
+            try:
+                shifted = shift_pitch(unshifted, MODEL_RATE, knobs.pitch_semitones)
+            finally:
+                # I3: the unshifted clip is voice data too; zero it (also on failure) unless the result is
+                # that same memory
+                if shifted is None or not np.shares_memory(shifted, unshifted):
+                    unshifted[:] = 0.0
+            out = shifted
         self.last_convert_seconds = time.perf_counter() - started
         return out
 
     def _run(
-        self, models: loader.LoadedModels, voice: _VoiceFeatures, wave: Mono, steps: int, cfg_rate: float
+        self, models: loader.LoadedModels, voice: _VoiceFeatures, wave: Mono, knobs: SeedVcKnobs
     ) -> Mono:
         import torch
         import torchaudio
@@ -179,7 +202,10 @@ class SeedVcEngine:
         source_16k = torchaudio.functional.resample(source, MODEL_RATE, WHISPER_RATE)
         semantic = self._semantic_long(models, source_16k)
         mel = models.mel(source)
-        lengths = torch.LongTensor([mel.size(2)]).to("cuda")
+        # speed: the length regulator interpolates the source features to `lengths` frames, so the output
+        # lasts 1 / speed as long: 1.3 = faster = shorter, 0.7 = slower = longer (1.0 keeps the old length)
+        frames = mel.size(2) if knobs.speed == 1.0 else max(1, round(mel.size(2) / knobs.speed))
+        lengths = torch.LongTensor([frames]).to("cuda")
         cond = models.model.length_regulator(semantic, ylens=lengths, n_quantizers=3, f0=None)[0]
 
         ref_frames = voice.mel.size(2)
@@ -195,6 +221,7 @@ class SeedVcEngine:
             chunk_cond = cond[:, done : done + window]
             last = done + window >= cond.size(1)
             joined = torch.cat([voice.prompt_condition, chunk_cond], dim=1)
+            # Explicit fp16 DiT inputs gave 0.996546 LIGHT / 0.996977 QUALITY against the 0.999 regression.
             with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=use_half):
                 target = models.model.cfm.inference(
                     joined,
@@ -202,8 +229,8 @@ class SeedVcEngine:
                     voice.mel,
                     voice.style,
                     None,
-                    steps,
-                    inference_cfg_rate=cfg_rate,
+                    knobs.diffusion_steps,
+                    inference_cfg_rate=knobs.cfg_rate,
                 )
                 target = target[:, :, ref_frames:]
             piece = models.vocoder(target.to(models.dtype)).float().squeeze()[None, :]

@@ -49,8 +49,18 @@ from trace_vc.core.session import (
     ZeroFillClips,
     state_text,
 )
-from trace_vc.core.settings import Gains, Settings
-from trace_vc.core.types import Chord, Preset, Take, VoiceId, parse_voice_id
+from trace_vc.core.settings import (
+    NEUTRAL_TUNING,
+    Gains,
+    Settings,
+    VoiceTuning,
+    effective_values,
+    tuning_for,
+    with_tuning,
+    without_voice,
+)
+from trace_vc.core.tuning import reset_overrides, set_override
+from trace_vc.core.types import Chord, ConversionParams, Preset, Take, VoiceId, parse_voice_id
 from trace_vc.diag import log
 from trace_vc.infer.worker import ConversionJob, InferenceWorker
 from trace_vc.storage import atomic
@@ -105,7 +115,7 @@ class Controller:
         self.open_folder = open_folder
         self.voices = voices if voices is not None else VoiceLibrary(data_dir / "voices")
         self._spawn = spawn
-        self.adding_voice = False  # a voice-add worker is running (its VoiceAdded command is still to come)
+        self.adding_voice = False  # the voice-add worker's result is still pending
         self.audio.set_headphones(session.settings.headphones)
         self._drop_missing_voice()
         self.take: Take | None = None
@@ -228,7 +238,7 @@ class Controller:
         return bridge.VoicesUpdate(tuple(self.voices.list_voices()), self.settings.voice_id)
 
     def _add_voice(self, command: bridge.AddVoice) -> None:
-        """Decoding waits on a child process, so it runs on a worker thread; `VoiceAdded` comes back here."""
+        """Wait for the decode child process on a worker thread and handle its result here."""
         if self.adding_voice:
             self.ui.post_notice("Still adding the previous voice")
             return
@@ -237,40 +247,63 @@ class Controller:
 
         def work() -> None:
             try:
-                voice_id: VoiceId | None = self.voices.add(command.name, command.path)
-                error = None
+                voice_id = self.voices.add(command.name, command.path)
             except VoiceAddError as exc:
-                voice_id, error = None, str(exc)
                 log.event("voice_add_failed", reason=type(exc).__name__)
+                self.command(bridge.VoiceAddFailed(str(exc)))
             except Exception as exc:  # never leave the window on "Adding voice…"
-                voice_id, error = None, "The clip could not be added"
                 log.event("voice_add_failed", reason=type(exc).__name__)
-            self.command(bridge.VoiceAdded(voice_id, error))
+                self.command(bridge.VoiceAddFailed("The clip could not be added"))
+            else:
+                self.command(bridge.VoiceAdded(voice_id, command.name.strip()))
 
         self._spawn("voice-add", work)
 
     def _voice_added(self, command: bridge.VoiceAdded) -> None:
         self.adding_voice = False
         self.ui.post_status(state_text(self.session.state))
-        if command.voice_id is None:
-            self.ui.post_error(command.error or "The clip could not be added")
-            return
         log.event("voice_added")
-        self._apply(dataclasses.replace(self.settings, voice_id=command.voice_id))
-        self.ui.post(self.voices_update())
+        update = self.voices_update()
+        if (command.voice_id, command.name) in update.voices:
+            self._apply(dataclasses.replace(self.settings, voice_id=command.voice_id))
+        self.ui.post(dataclasses.replace(update, selected=self.settings.voice_id))
+        self._post_tuning()
+
+    def _voice_add_failed(self, command: bridge.VoiceAddFailed) -> None:
+        self.adding_voice = False
+        self.ui.post_status(command.message)
+        self.ui.post_error(command.message)
 
     def _remove_voice(self, command: bridge.RemoveVoice) -> None:
         self.voices.remove(command.voice_id)
         log.event("voice_removed")
-        if self.settings.voice_id == command.voice_id:
-            self._apply(dataclasses.replace(self.settings, voice_id=None))
+        settings = without_voice(self.settings, command.voice_id)
+        if settings.voice_id == command.voice_id:
+            settings = dataclasses.replace(settings, voice_id=None)
+        self._apply(settings)
         self.ui.post(self.voices_update())
+        self._post_tuning()
 
     def _select_voice(self, command: bridge.SelectVoice) -> None:
         chosen = command.voice_id
-        if chosen is not None and chosen not in {v for v, _ in self.voices.list_voices()}:
+        voices = tuple(self.voices.list_voices())
+        if chosen is not None and chosen not in {v for v, _ in voices}:
             chosen = None
         self._apply(dataclasses.replace(self.settings, voice_id=chosen))
+        self.ui.post(bridge.VoicesUpdate(voices, chosen, selection_ack=True))
+        self._post_tuning()
+
+    def _post_tuning(self) -> None:
+        selected = self.settings.voice_id
+        tuning = tuning_for(self.settings, selected) if selected is not None else NEUTRAL_TUNING
+        self.ui.post(bridge.TuningUpdate(selected, tuning, self.settings.preset))
+
+    def _tune(self, voice_id: VoiceId, change: Callable[[VoiceTuning], VoiceTuning]) -> None:
+        if voice_id not in {v for v, _ in self.voices.list_voices()}:
+            self._post_tuning()
+            return
+        self._apply(with_tuning(self.settings, voice_id, change(tuning_for(self.settings, voice_id))))
+        self._post_tuning()
 
     # ------------------------------------------------------------------ hotkey capture (W6)
     def _capture_hotkey(self) -> None:
@@ -302,10 +335,20 @@ class Controller:
             self._add_voice(command)
         elif isinstance(command, bridge.VoiceAdded):
             self._voice_added(command)
+        elif isinstance(command, bridge.VoiceAddFailed):
+            self._voice_add_failed(command)
         elif isinstance(command, bridge.RemoveVoice):
             self._remove_voice(command)
         elif isinstance(command, bridge.SelectVoice):
             self._select_voice(command)
+        elif isinstance(command, bridge.SetTuningValue):
+            self._tune(
+                command.voice_id, lambda t: set_override(t, command.knob, command.value, settings.preset)
+            )
+        elif isinstance(command, bridge.SetEffectsEnabled):
+            self._tune(command.voice_id, lambda t: dataclasses.replace(t, effects_enabled=command.enabled))
+        elif isinstance(command, bridge.ResetTuning):
+            self._tune(command.voice_id, reset_overrides)
         elif isinstance(command, bridge.CaptureHotkey):
             self._capture_hotkey()
         elif isinstance(command, bridge.CancelHotkeyCapture):
@@ -318,6 +361,7 @@ class Controller:
             self.report_audio()
         elif isinstance(command, bridge.SetPreset):
             self._apply(dataclasses.replace(settings, preset=command.preset))
+            self._post_tuning()
         elif isinstance(command, bridge.SetVirtualMicGain):
             gains = Gains(virtual_mic=command.gain, headphones=settings.gain.headphones)
             self._apply(dataclasses.replace(settings, gain=gains))
@@ -363,8 +407,11 @@ class Controller:
                     reference = self.voices.load_reference(voice)
                 except (OSError, ValueError):
                     refusal = "the selected voice could not be read"
-            if refusal is None and not self.worker.submit(ConversionJob(take, voice, preset, reference)):
-                refusal = "the converter is busy"
+            if refusal is None:
+                tuning = NEUTRAL_TUNING if voice == PLACEHOLDER_VOICE_ID else tuning_for(self.settings, voice)
+                params = ConversionParams(*effective_values(tuning, preset))
+                if not self.worker.submit(ConversionJob(take, voice, preset, reference, params)):
+                    refusal = "the converter is busy"
         if refusal is not None:
             if take is not None:
                 take.samples[:] = 0.0

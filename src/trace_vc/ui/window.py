@@ -36,11 +36,13 @@ from trace_vc.ui.bridge import (
     SetSounds,
     SetVirtualMicGain,
     StatusUpdate,
+    TuningUpdate,
     UiBridge,
     UiContext,
     VoicesUpdate,
 )
 from trace_vc.ui.hotkey_dialog import HotkeyDialog
+from trace_vc.ui.tuning_panel import TuningPanel
 
 PUMP_MS = 30
 DEFAULT_MIC_LABEL = "(Windows default)"
@@ -61,6 +63,8 @@ class Window:
         self._mics = {m.name: m for m in context.real_mics}
         self._headphones = {h.name: h for h in context.headphones}
         self._voice_ids: dict[str, VoiceId] = {}
+        self._requested_voice: VoiceId | None = None
+        self._pending_selections = 0
         self._dialog: HotkeyDialog | None = None
         self.ask_open_file: Callable[[], str] = self._ask_open_file
         self.ask_name: Callable[[str], str | None] = self._ask_name
@@ -82,12 +86,14 @@ class Window:
         self._build_voice(frame, context, row=3)
         self._build_hotkey(frame, context, row=4)
         self._build_preset(frame, context, row=5)
+        self.tuning_panel = TuningPanel(frame, context, self._send)
+        self.tuning_panel.grid(row=6, column=0, columnspan=3, sticky="ew")
         self.mic_slider = self._build_slider(
-            frame, "Mic", context.settings.gain.virtual_mic, 6, lambda g: SetVirtualMicGain(g)
+            frame, "Mic", context.settings.gain.virtual_mic, 7, lambda g: SetVirtualMicGain(g)
         )
-        self._build_headphones(frame, context, row=7)
+        self._build_headphones(frame, context, row=8)
         self.headphones_slider = self._build_slider(
-            frame, "Headphones", context.settings.gain.headphones, 8, lambda g: SetHeadphonesGain(g)
+            frame, "Headphones", context.settings.gain.headphones, 9, lambda g: SetHeadphonesGain(g)
         )
         self.sounds = tk.BooleanVar(value=context.settings.sounds)
         ttk.Checkbutton(
@@ -95,9 +101,9 @@ class Window:
             text="Sounds",
             variable=self.sounds,
             command=lambda: self._send(SetSounds(self.sounds.get())),
-        ).grid(row=9, column=0, sticky="w", pady=(6, 0))
+        ).grid(row=10, column=0, sticky="w", pady=(6, 0))
         ttk.Button(frame, text="Open data folder", command=lambda: self._send(OpenDataFolder())).grid(
-            row=9, column=1, columnspan=2, sticky="e", pady=(6, 0)
+            row=10, column=1, columnspan=2, sticky="e", pady=(6, 0)
         )
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(PUMP_MS, self._pump)
@@ -207,12 +213,25 @@ class Window:
         self._voice_ids = {name: voice_id for voice_id, name in voices}
         self.voice_box.configure(values=[name for _, name in voices])
         names = {voice_id: name for voice_id, name in voices}
-        self.voice_choice.set(names.get(selected, "") if selected is not None else "")
+        if self._pending_selections:
+            selected = (
+                self._requested_voice
+                if self._requested_voice is not None and self._requested_voice in names
+                else None
+            )
+        name = names.get(selected, "") if selected is not None else ""
+        self.voice_choice.set(name)
         self.remove_button.state(["!disabled" if self.voice_choice.get() else "disabled"])
+        if hasattr(self, "tuning_panel"):
+            self.tuning_panel.select(selected, name, waiting=bool(self._pending_selections))
 
     def _on_voice(self) -> None:
         self.remove_button.state(["!disabled" if self.voice_choice.get() else "disabled"])
-        self._send(SelectVoice(self._voice_ids.get(self.voice_choice.get())))
+        voice_id = self._voice_ids.get(self.voice_choice.get())
+        self._requested_voice = voice_id
+        self._pending_selections += 1
+        self.tuning_panel.select(voice_id, self.voice_choice.get(), waiting=True)
+        self._send(SelectVoice(voice_id))
 
     def on_add(self) -> None:
         """Add...: file picker, then the name prompt (pre-filled with the file name)."""
@@ -270,7 +289,13 @@ class Window:
             elif isinstance(update, ErrorUpdate):
                 self.show_error(update.text)
             elif isinstance(update, VoicesUpdate):
+                if update.selection_ack and self._pending_selections:
+                    self._pending_selections -= 1
+                    if not self._pending_selections:
+                        self._requested_voice = None
                 self.set_voices(update.voices, update.selected)
+            elif isinstance(update, TuningUpdate) and not self._pending_selections:
+                self.tuning_panel.update_tuning(update)
             elif isinstance(update, HotkeyUpdate):
                 self.hotkey_label.set(update.name)
                 if self._dialog is not None:

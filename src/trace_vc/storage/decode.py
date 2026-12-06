@@ -7,15 +7,17 @@ reads its one binary message from stdout (no temp files). A hostile or broken fi
 from __future__ import annotations
 
 import struct
-import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired
+from threading import Event
+from time import monotonic
 
 import numpy as np
 
-from trace_vc.core.errors import ClipTooLarge, ClipTooShort, ClipUnreadable
+from trace_vc.core.errors import ClipTooLarge, ClipTooShort, ClipUnreadable, VoiceAddError
 from trace_vc.core.policy import DEFAULT_POLICY, Policy
 from trace_vc.core.types import Hz, Mono
 
@@ -24,6 +26,14 @@ _MAGIC = b"TVC1"
 MSG_UNREADABLE = "Could not read that audio file"
 MSG_TOO_LARGE = "Clip is too large (100 MB at most)"
 MSG_NO_SPEECH = "Clip needs at least 5 seconds of speech"
+_CANCEL_POLL_S = 0.05
+
+
+class DecodeCancelled(VoiceAddError):
+    """Voice addition was cancelled during shutdown."""
+
+    def __init__(self) -> None:
+        super().__init__("Adding voice cancelled")
 
 
 @dataclass(frozen=True, eq=False)
@@ -45,10 +55,12 @@ def decode_reference(
     policy: Policy = DEFAULT_POLICY,
     *,
     size_of: Callable[[Path], int] | None = None,
+    cancelled: Event | None = None,
 ) -> Decoded:
     """Decode `path` to mono at `policy.voice_rate`, keeping the first `policy.voice_max_s` seconds.
 
-    Raises ClipTooLarge (over `voice_max_bytes`) or ClipUnreadable (bad extension, decoder error, timeout)."""
+    Raises ClipTooLarge (over `voice_max_bytes`), ClipUnreadable (bad extension, decoder error, timeout),
+    or DecodeCancelled when the app shuts down."""
     if path.suffix.lower() not in policy.accepted_exts:
         raise ClipUnreadable(MSG_UNREADABLE)
     try:
@@ -67,14 +79,36 @@ def decode_reference(
         str(policy.voice_max_s),
     ]
     try:
-        done = subprocess.run(command, capture_output=True, timeout=policy.decode_timeout_s, check=False)
-    except (subprocess.TimeoutExpired, OSError) as exc:
+        message = _read_child(command, policy.decode_timeout_s, cancelled)
+    except (TimeoutExpired, OSError) as exc:
         raise ClipUnreadable(MSG_UNREADABLE) from exc
-    return _parse(done.stdout) if done.returncode == 0 else _fail()
+    return _parse(message)
 
 
-def _fail() -> Decoded:
-    raise ClipUnreadable(MSG_UNREADABLE)
+def _read_child(command: list[str], timeout_s: float, cancelled: Event | None) -> bytes:
+    if cancelled is not None and cancelled.is_set():
+        raise DecodeCancelled()
+    with Popen(command, stdout=PIPE, stderr=DEVNULL) as child:
+        deadline = monotonic() + timeout_s
+        try:
+            # The thread that launches the child also kills and reaps it, even if shutdown races startup.
+            while cancelled is None or not cancelled.is_set():
+                remaining = max(0.0, deadline - monotonic())
+                wait_s = remaining if cancelled is None else min(remaining, _CANCEL_POLL_S)
+                try:
+                    message, _ = child.communicate(timeout=wait_s)
+                except TimeoutExpired:
+                    if cancelled is None or monotonic() >= deadline:
+                        raise
+                else:
+                    if child.returncode != 0:
+                        raise ClipUnreadable(MSG_UNREADABLE)
+                    return message
+            raise DecodeCancelled()
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.communicate()
 
 
 def _parse(message: bytes) -> Decoded:

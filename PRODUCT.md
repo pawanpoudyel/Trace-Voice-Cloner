@@ -6,7 +6,7 @@ How it is built: [docs/design.md](docs/design.md). Terms: [GLOSSARY.md](GLOSSARY
 
 - **Primary user:** the owner, a PC gamer on Windows 11 who talks in Discord and in games. Single user; personal use only; not distributed.
 - **Situation:** mid-game or mid-call, the owner wants to say a line in someone else's voice without leaving the game.
-- **Version-one outcome:** hold a key, say a line, release. About 1.5 s later (Light preset, 10 s line), friends hear that exact line, with the same words, timing and emotion, in the chosen target voice. The owner hears it in their headphones at the same time. Friends never hear the owner's real voice while the hotkey is held or while a cloned clip is converting or playing.
+- **Version-one outcome:** hold a key, say a line, release. About 1.5 s later (Light preset defaults, 10 s line), friends hear the same words and delivery in the chosen target voice. Playback uses the take's timing by default. The owner hears it in their headphones at the same time. Friends never hear the owner's real voice while the hotkey is held or while a cloned clip is converting or playing.
 
 ## Constraints
 
@@ -21,11 +21,11 @@ How it is built: [docs/design.md](docs/design.md). Terms: [GLOSSARY.md](GLOSSARY
 
 ## Exclusions (v1)
 
-Live conversion while the key is held (a later version, if it works well); training or fine-tuning voices; text-to-speech; tray or autostart; auto-update; several hotkeys; noise suppression or effects; recording reference clips inside the app; a third "Max" preset (44 kHz model); non-NVIDIA or CPU-only; macOS and Linux; sharing the installer with others.
+Live conversion while the key is held, model training or fine-tuning, text-to-speech, tray or autostart, auto-update, several hotkeys, noise suppression, audio effects beyond pitch and speed, in-app reference clip recording, a third "Max" preset (44 kHz model), CPU-only or non-NVIDIA support, macOS and Linux, and sharing the installer with others.
 
 ## The window (bare minimum)
 
-Real-mic dropdown · Voice dropdown with **Add…** and **Remove** · **Set hotkey** · **Light / Quality** · **Mic** slider · **Headphones** device dropdown (first option "System default", which follows the Windows default output) · **Headphones** slider · **Sounds** checkbox · **Open data folder** · status line (Loading… / Ready / Recording / Converting / Playing / errors).
+Real-mic dropdown · Voice dropdown with **Add…** and **Remove** · **Set hotkey** · **Light / Quality** · collapsible **Voice tuning** section · **Mic** slider · **Headphones** device dropdown (first option "System default", which follows the Windows default output) · **Headphones** slider · **Sounds** checkbox · **Open data folder** · status line (Loading… / Ready / Recording / Converting / Playing / errors).
 
 ## Workflows
 
@@ -74,12 +74,14 @@ Real-mic dropdown · Voice dropdown with **Add…** and **Remove** · **Set hotk
 
 ### W5 — Add, select, remove a voice
 - **Add…** opens a file picker (WAV, MP3, FLAC, M4A, OGG; at most 100 MB). The file is decoded safely, needs at least 5 s of speech, and the first 30 s are kept. The owner names it; it is saved in `data\voices\` and becomes selectable.
-- **Remove** asks for confirmation, then deletes the voice's files. Removing the selected voice clears the selection.
+- **Remove** asks for confirmation, then deletes the voice's files and forgets its tuning. Removing the selected voice clears the selection.
 - **Failures:** unreadable, too short or too large → message, nothing saved.
 
 ### W6 — Settings and controls
-- Light/Quality applies to the next take.
-- Sliders are 0–100 % and apply to the next playback. Clips are loudness-normalised, so 100 % is consistent.
+- Light/Quality and **Voice tuning** apply when the next take is submitted for conversion. A change during recording applies to that take if the controller handles it before submission.
+- **Voice tuning** starts collapsed and indicates when the selected voice has changes. Per-voice overrides cover Similarity (0.30–1.00, default 0.70), Steps (5–40, Light 10, Quality 30), Pitch (−12 to +12 semitones in 0.5-semitone increments, default 0), and Speed (0.70×–1.30×, default 1.00×). The window warns above 30 steps and from 6 semitones in either direction when pitch is enabled.
+- **Use pitch and speed** is on by default for each voice. Turning it off temporarily uses neutral pitch and speed and keeps their stored overrides. **Reset defaults** clears the selected voice's four overrides and preserves the checkbox.
+- Mic and Headphones gain sliders are 0–100 % and apply to the next playback. Clips are loudness-normalised, so 100 % is consistent.
 - **Set hotkey** waits for the next key or combination (e.g. `F8`, `Ctrl+Shift+V`). The key is not blocked, so the game also sees it; pick an unbound key.
 - The Sounds checkbox turns the record-start tick and busy tick off. The 25–30 s warning always plays.
 - Every change is saved immediately, and is flushed on close.
@@ -99,9 +101,9 @@ Real-mic dropdown · Voice dropdown with **Add…** and **Remove** · **Set hotk
 ## Acceptance examples
 
 1. Given the app is idle with the real mic selected, when the owner speaks, then Discord on CABLE Output hears them, and the delay added by our code (gate + ring) is ≤ 10 ms over the bare WASAPI to VB-Cable route. End to end is about 100 ms (WASAPI shared mode + VB-Cable) and is accepted for now; it may be improved later.
-2. Given F9 is bound and a fullscreen game has focus, when F9 is held for 10 s and released, then the virtual mic carries silence (or a previous clip) during the hold, and the cloned clip starts ≤ 1.5 s (Light) or ≤ 3 s (Quality) after release.
+2. Given F9 is bound, a fullscreen game has focus and the target voice uses the preset defaults, when F9 is held for 10 s and released, then the virtual mic carries silence (or a previous clip) during the hold, and the cloned clip starts ≤ 1.5 s (Light) or ≤ 3 s (Quality) after release.
 3. Given a 1 kHz tone into the real mic, when the hotkey is pressed, then from (press time + the measured output latency) until passthrough reopens, the virtual mic contains no energy from that tone.
-4. Given the hotkey is held for 35 s, then ticking starts at 25 s and speeds up, recording stops at 30 s, the 30 s clip plays without waiting for release, the virtual mic is silent after the clip while the key is still held, and passthrough returns only after release.
+4. Given the hotkey is held for 35 s, then ticking starts at 25 s and speeds up, recording stops at 30 s, and the cloned clip plays without waiting for release. If the clip ends while the key is held, the virtual mic carries silence until release. At 0.70× speed, the 30 s take can produce a clip about 43 s long. The gate stays closed until the clip ends and the key is up.
 5. Given a clip is playing, when the owner presses and holds the hotkey for 4 s and releases, then the first clip plays to its end, the second clip plays right after it, and the real mic never reaches the virtual mic in between.
 6. Given Mic = 40 % and Headphones = 80 %, when a clip plays, then the virtual-mic copy is 0.4× and the headphone copy 0.8× the normalised clip amplitude.
 7. Given a 0.2 s tap, then nothing plays and passthrough continues.

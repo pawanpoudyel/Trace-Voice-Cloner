@@ -1,0 +1,16 @@
+# Each pattern removes build-time material, never runtime libraries or CUDA DLLs.
+[[rule]]
+pattern = "**/__pycache__"
+reason = "Python bytecode caches are regenerated"
+[[rule]]
+pattern = "**/tests"
+reason = "Package tests are not needed at runtime"
+[[rule]]
+pattern = "**/test"
+reason = "Package tests are not needed at runtime"
+[[rule]]
+pattern = "**/torch/include"
+reason = "C++ headers are not needed at runtime"
+[[rule]]
+pattern = "**/*.lib"
+reason = "Static import libraries are not needed at runtime"

@@ -21,7 +21,16 @@ def _settings_v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-SETTINGS_MIGRATIONS: dict[int, Migration] = {1: _settings_v1_to_v2}  # from-version -> from-version + 1
+def _settings_v2_to_v3(data: dict[str, Any]) -> dict[str, Any]:
+    """v3 adds `tuning` (voice id -> per-voice overrides); empty = every voice uses preset defaults."""
+    data.setdefault("tuning", {})
+    return data
+
+
+SETTINGS_MIGRATIONS: dict[int, Migration] = {
+    1: _settings_v1_to_v2,
+    2: _settings_v2_to_v3,
+}  # from-version -> from-version + 1
 VOICE_SCHEMA_VERSION = 1
 VOICE_MIGRATIONS: dict[int, Migration] = {}
 

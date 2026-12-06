@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from trace_vc.core.session import SessionState
-from trace_vc.core.settings import HeadphonesRef, RealMicRef, Settings
+from trace_vc.core.settings import HeadphonesRef, RealMicRef, Settings, VoiceTuning
+from trace_vc.core.tuning import TuningKnob
 from trace_vc.core.types import Chord, Gain, Preset, VoiceId
 
 # --------------------------------------------------------------------------- commands (UI -> controller)
@@ -53,6 +54,24 @@ class SelectVoice(Command):
 
 
 @dataclass(frozen=True)
+class SetTuningValue(Command):
+    voice_id: VoiceId
+    knob: TuningKnob
+    value: float
+
+
+@dataclass(frozen=True)
+class SetEffectsEnabled(Command):
+    voice_id: VoiceId
+    enabled: bool
+
+
+@dataclass(frozen=True)
+class ResetTuning(Command):
+    voice_id: VoiceId
+
+
+@dataclass(frozen=True)
 class AddVoice(Command):
     name: str
     path: Path
@@ -60,10 +79,17 @@ class AddVoice(Command):
 
 @dataclass(frozen=True)
 class VoiceAdded(Command):
-    """Posted by the voice-add worker thread when `VoiceLibrary.add` ended: the new voice or the message."""
+    """Posted by the voice-add worker after storing a reference clip."""
 
-    voice_id: VoiceId | None
-    error: str | None = None
+    voice_id: VoiceId
+    name: str
+
+
+@dataclass(frozen=True)
+class VoiceAddFailed(Command):
+    """Posted by the voice-add worker with the message to show."""
+
+    message: str
 
 
 @dataclass(frozen=True)
@@ -108,8 +134,12 @@ COMMAND_TYPES: tuple[type[Command], ...] = (
     SetSounds,
     SetHeadphones,
     SelectVoice,
+    SetTuningValue,
+    SetEffectsEnabled,
+    ResetTuning,
     AddVoice,
     VoiceAdded,
+    VoiceAddFailed,
     RemoveVoice,
     CaptureHotkey,
     CancelHotkeyCapture,
@@ -165,6 +195,14 @@ class ErrorUpdate(Update):
 class VoicesUpdate(Update):
     voices: tuple[tuple[VoiceId, str], ...]
     selected: VoiceId | None
+    selection_ack: bool = False
+
+
+@dataclass(frozen=True)
+class TuningUpdate(Update):
+    voice_id: VoiceId | None
+    tuning: VoiceTuning
+    preset: Preset
 
 
 @dataclass(frozen=True)

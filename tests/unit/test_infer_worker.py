@@ -88,7 +88,9 @@ def test_queue_of_one(tmp_path: Path) -> None:
         def prepare_voice(self, voice_id: VoiceId, reference: object, rate: Hz) -> None: ...
         def unload(self) -> None: ...
 
-        def convert(self, take: object, rate: Hz, voice_id: VoiceId, preset: Preset) -> object:
+        def convert(
+            self, take: object, rate: Hz, voice_id: VoiceId, preset: Preset, params: object = None
+        ) -> object:
             assert gate.wait(5)
             return take
 

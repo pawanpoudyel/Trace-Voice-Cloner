@@ -8,12 +8,14 @@ Settled decisions live in the design docs and `.scratch/design/ledger.md`. These
 | 3 | Does the installer fit in one exe (< 4.0e9 bytes)? | Slice 5 | Real ISCC build (R5); fallback options for the owner: fp16-only weights, or Setup.exe + one .bin | Slice 5 | No (fallback exists) |
 | 4 | VB-Cable silent-install flags and reboot need (detection is done and works without a reboot) | Slice 5 | Reinstall spike with the owner (admin) | Slice 5 | No |
 | 5 | Does Windows' default output get followed without extra code? (spike R9 not run: it changes Windows defaults) | Slice 1, W8 | Owner switches the default output while the app runs; else add comtypes watcher (pre-approved conditional dependency) | Slice 1 / 5 | No |
+| 8 | How much does shifting the take change the cloned clip's pitch? | Voice tuning (R1) | Read the Seed-VC GPU test's measured F0 shifts at −6 and +6 semitones. If either direction shifts by less than half the request, move pitch processing after conversion. | GPU verification | Resolved: pitch is applied after conversion (design A10, ADR 0008) |
+| 9 | Does the expanded tuning panel fit at 100% and 150% Windows scaling? | Voice tuning (R2) | Open the panel at both scalings and use the controls with the keyboard. | Window verification | Pending layout verification |
 
 ## Settled since the design
 
 | # | Question | Answer | Who / when |
 |---|---|---|---|
-| 6 | Ship models as fp16 or fp32 safetensors? | **fp16 (half precision)** for all model weights and inference (0.63 GB; spike S4: not bit-exact, spectrum ~30x closer to the original than seed-to-seed variation). `Policy.model_dtype = "float16"`. | owner, 2026-12-04 |
+| 6 | Ship models as fp16 or fp32 safetensors? | **fp16 (half precision)** is the default (`Policy.model_dtype = "float16"`). CAMPPlus weights and compute stay fp32. The current DiT uses fp16 weights with autocast. See [precision details](design.md#precision-2026-12-04-owner-use-models-in-half-precision). | owner, 2026-12-04 |
 | 2 | Passthrough latency (85-105 ms end to end vs the old 50 ms target) | **Accepted (D38):** ~100 ms is the WASAPI shared + VB-Cable floor; acceptance 1 reworded to "added by our code ≤ 10 ms"; may be improved later. | owner, 2026-12-04 |
 | — | Tests and real devices | **D39:** tests use fake devices only (`NullBackend`, `--fake-audio`), except `tests/hw`; enforced by `tests/structure/test_no_real_devices.py`. | owner, 2026-12-04 |
 | — | uv config location | `pyproject.toml [tool.uv]` + `scripts/env.*` (all inside the repo; uv 0.11 can't use `uv.toml` here). Anything uv itself writes outside the repo is tracked in dev-cleanup.md. | owner, 2026-12-04 |

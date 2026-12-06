@@ -7,7 +7,19 @@ from typing import Protocol
 
 from trace_vc.core.session import SessionState
 from trace_vc.core.settings import HeadphonesRef, LoadResult, RealMicRef, Settings
-from trace_vc.core.types import Chord, ClonedClip, CueKind, CueSound, Gain, Hz, Mono, Preset, Take, VoiceId
+from trace_vc.core.types import (
+    Chord,
+    ClonedClip,
+    ConversionParams,
+    CueKind,
+    CueSound,
+    Gain,
+    Hz,
+    Mono,
+    Preset,
+    Take,
+    VoiceId,
+)
 
 
 class Clock(Protocol):
@@ -27,8 +39,10 @@ class VoiceConverter(Protocol):
         """Cache speaker features in memory."""
         ...
 
-    def convert(self, take: Mono, rate: Hz, voice_id: VoiceId, preset: Preset) -> Mono:
-        """Return the converted audio at model_rate."""
+    def convert(
+        self, take: Mono, rate: Hz, voice_id: VoiceId, preset: Preset, params: ConversionParams | None = None
+    ) -> Mono:
+        """Converted audio at model_rate. `params=None`: the preset defaults, no pitch shift, speed 1.0."""
         ...
 
     def unload(self) -> None: ...
